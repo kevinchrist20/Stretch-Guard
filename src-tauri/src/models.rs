@@ -22,6 +22,7 @@ impl Default for AppSettings {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct TimerStatus {
     pub is_running: bool,
+    pub is_paused: bool,
     pub is_on_break: bool,
 }
 

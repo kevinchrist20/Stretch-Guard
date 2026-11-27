@@ -1,4 +1,6 @@
 <script setup>
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import CountdownTimer from "../components/CountdownTimer.vue";
 import {
   RotateCw,
@@ -11,10 +13,15 @@ import {
   CameraOff,
   ScanEye,
   Check,
+  Zap,
   Armchair,
   SkipForward,
+  Lock,
+  LockOpen,
+  AlarmClock,
 } from "@lucide/vue";
 import { usePoseDetection } from "../composables/usePoseDetection";
+import { useTauriEvent } from "../composables/useTauriEvent";
 
 const props = defineProps({
   timeRemaining: { type: Number, required: true },
@@ -35,14 +42,87 @@ const stretches = [
 ];
 
 const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
+
+// The countdown holds at zero while the camera verifies the pose
+// condition. Break ends (and the input guard releases) once the user
+// is standing or moving.
+const expired = computed(() => props.timeRemaining <= 0);
+const poseOk = computed(
+  () => poseStatus.value === "standing" || poseStatus.value === "moving"
+);
+const waitingForStandup = computed(
+  () =>
+    props.cameraEnabled &&
+    expired.value &&
+    !poseOk.value &&
+    poseStatus.value !== "unavailable"
+);
+
+const guardGranted = ref(true);
+useTauriEvent("input-guard-status", (event) => {
+  guardGranted.value = event.payload.granted;
+});
+
+onMounted(async () => {
+  try {
+    guardGranted.value = (await invoke("get_input_guard_status")).granted;
+  } catch {
+    guardGranted.value = true;
+  }
+  window.addEventListener("keydown", onKeyDown);
+});
+
+onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
+
+// Emergency exit: works even while input is blocked, because the
+// backend's event tap passes Escape through to this window.
+function onKeyDown(e) {
+  if (e.key === "Escape") emit("dismiss");
+}
+
+function openPermissionSettings() {
+  invoke("open_accessibility_settings");
+}
+
+let completing = false;
+// Camera-enabled breaks hold at zero until the pose condition is met
+// (standing or moving) — or until detection is confirmed dead, in
+// which case the user shouldn't be trapped. The backend then releases
+// the guard, hides the window and restarts the work interval.
+watch([expired, poseStatus], async () => {
+  if (!expired.value || completing || !props.cameraEnabled) return;
+  if (!poseOk.value && poseStatus.value !== "unavailable") return;
+  completing = true;
+  try {
+    await invoke("complete_break");
+  } finally {
+    completing = false;
+  }
+});
 </script>
 
 <template>
   <div class="overlay">
     <div class="break-card">
       <div class="glow"></div>
+
+      <div
+        class="guard-badge"
+        :class="guardGranted ? 'locked' : 'open'"
+        @click="guardGranted ? null : openPermissionSettings()"
+      >
+        <Lock v-if="guardGranted" :size="12" />
+        <LockOpen v-else :size="12" />
+        {{ guardGranted ? "input locked — esc to skip" : "unenforced — grant accessibility" }}
+      </div>
+
       <h1>time to stretch<span class="cursor">_</span></h1>
       <CountdownTimer :seconds="timeRemaining" label="break ends in" large />
+
+      <div v-if="waitingForStandup" class="expired-banner">
+        <AlarmClock :size="15" />
+        time's up — stand up to end the break
+      </div>
 
       <div class="suggestion">
         <span class="stretch-icon">
@@ -67,7 +147,7 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
         <LoaderCircle v-if="poseStatus === 'loading'" :size="15" class="spin" />
         <CameraOff v-else-if="poseStatus === 'unavailable'" :size="15" />
         <ScanEye v-else-if="poseStatus === 'unknown'" :size="15" />
-        <Check v-else-if="poseStatus === 'standing' || poseStatus === 'moving'" :size="15" />
+        <Check v-else-if="poseOk" :size="15" />
         <Armchair v-else :size="15" />
 
         <template v-if="poseStatus === 'loading'">
@@ -92,7 +172,7 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
 
       <button class="dismiss-btn" @click="emit('dismiss')">
         <SkipForward :size="14" />
-        skip this break
+        skip break (esc)
       </button>
     </div>
   </div>
@@ -113,8 +193,8 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
 .break-card {
   position: relative;
   text-align: center;
-  padding: 48px 40px;
-  max-width: 440px;
+  padding: 36px 40px;
+  max-width: 460px;
   width: 100%;
 }
 
@@ -129,11 +209,32 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
   pointer-events: none;
 }
 
+.guard-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+
+.guard-badge.locked {
+  background: rgba(125, 207, 255, 0.1);
+  color: var(--cyan);
+}
+
+.guard-badge.open {
+  background: rgba(224, 175, 104, 0.12);
+  color: var(--amber);
+  cursor: pointer;
+}
+
 h1 {
   font-size: 26px;
   font-weight: 700;
   letter-spacing: 0.5px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
   color: var(--text);
 }
 
@@ -144,6 +245,18 @@ h1 {
 
 @keyframes blink {
   50% { opacity: 0; }
+}
+
+.expired-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(224, 175, 104, 0.12);
+  color: var(--amber);
+  font-size: 13px;
 }
 
 .suggestion {
@@ -183,8 +296,8 @@ h1 {
 }
 
 .pose-video {
-  width: 180px;
-  height: 135px;
+  width: 240px;
+  height: 180px;
   object-fit: cover;
   border-radius: 10px;
   border: 1px solid var(--border);

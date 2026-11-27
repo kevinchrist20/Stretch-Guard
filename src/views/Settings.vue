@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { Timer, Play, Square, Camera, Video, Coffee } from "@lucide/vue";
+import { Timer, Play, Square, Camera, Video, Coffee, Pause } from "@lucide/vue";
 import CountdownTimer from "../components/CountdownTimer.vue";
 import { useTauriEvent } from "../composables/useTauriEvent";
 
@@ -9,6 +9,7 @@ const intervalMinutes = ref(60);
 const breakMinutes = ref(10);
 const cameraEnabled = ref(false);
 const isRunning = ref(false);
+const isPaused = ref(false);
 const nextBreakIn = ref(0);
 const meetingDetected = ref(false);
 
@@ -22,16 +23,18 @@ onMounted(async () => {
     breakMinutes.value = settings.break_minutes;
     cameraEnabled.value = settings.camera_enabled;
     isRunning.value = status.is_running;
+    isPaused.value = status.is_paused;
   } catch (e) {
     console.error("Failed to load state:", e);
   }
 });
 
-// isRunning is owned by the backend: the `timer-state-changed` event
-// fires on start/stop from anywhere (UI, tray menu), so the UI never
-// tracks its own optimistic copy.
+// isRunning/isPaused are owned by the backend: the `timer-state-changed`
+// event fires on start/pause/resume/stop from anywhere (UI, tray menu),
+// so the UI never tracks its own optimistic copy.
 useTauriEvent("timer-state-changed", (event) => {
   isRunning.value = event.payload.is_running;
+  isPaused.value = event.payload.is_paused;
 });
 
 useTauriEvent("timer-tick", (event) => {
@@ -53,13 +56,18 @@ async function saveSettings() {
 }
 
 async function toggleTimer() {
-  if (isRunning.value) {
-    await invoke("stop_timer");
+  if (isPaused.value) {
+    await invoke("resume_timer");
+  } else if (isRunning.value) {
+    await invoke("pause_timer");
   } else {
     await saveSettings();
     await invoke("start_timer");
   }
-  // No local flip — the state-changed event updates isRunning.
+}
+
+async function stopTimer() {
+  await invoke("stop_timer");
 }
 
 function triggerBreakNow() {
@@ -135,8 +143,11 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
     </section>
 
     <section class="card session" v-if="isRunning">
-      <h2><span class="pulse-dot" /> session_active</h2>
-      <CountdownTimer :seconds="nextBreakIn" label="next break in" />
+      <h2 :class="{ paused: isPaused }">
+        <span class="pulse-dot" :class="{ paused: isPaused }" />
+        {{ isPaused ? "session_paused" : "session_active" }}
+      </h2>
+      <CountdownTimer :seconds="nextBreakIn" :label="isPaused ? 'paused — resumes on continue' : 'next break in'" />
       <button class="btn btn-secondary" @click="triggerBreakNow">
         <Coffee :size="15" />
         take a break now
@@ -144,9 +155,19 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
     </section>
 
     <footer class="actions">
-      <button class="btn btn-primary" :class="{ running: isRunning }" @click="toggleTimer">
-        <component :is="isRunning ? Square : Play" :size="15" :stroke-width="2.5" />
-        {{ isRunning ? "stop_guard" : "start_guard" }}
+      <div class="actions-row" v-if="isRunning">
+        <button class="btn btn-primary" @click="toggleTimer">
+          <component :is="isPaused ? Play : Pause" :size="15" :stroke-width="2.5" />
+          {{ isPaused ? "resume_guard" : "pause_guard" }}
+        </button>
+        <button class="btn btn-ghost" @click="stopTimer">
+          <Square :size="13" :stroke-width="2.5" />
+          stop
+        </button>
+      </div>
+      <button class="btn btn-primary" v-else @click="toggleTimer">
+        <Play :size="15" :stroke-width="2.5" />
+        start_guard
       </button>
     </footer>
   </div>
@@ -346,6 +367,10 @@ input[type="range"]:disabled {
   color: var(--accent);
 }
 
+.session h2.paused {
+  color: var(--muted);
+}
+
 .pulse-dot {
   width: 8px;
   height: 8px;
@@ -353,6 +378,12 @@ input[type="range"]:disabled {
   background: var(--cyan);
   box-shadow: 0 0 8px var(--cyan);
   animation: pulse 2s ease-in-out infinite;
+}
+
+.pulse-dot.paused {
+  background: var(--muted);
+  box-shadow: none;
+  animation: none;
 }
 
 @keyframes pulse {
@@ -366,6 +397,11 @@ input[type="range"]:disabled {
   margin: 4px -20px 0;
   padding: 10px 20px 14px;
   background: linear-gradient(to bottom, transparent, var(--bg) 45%);
+}
+
+.actions-row {
+  display: flex;
+  gap: 10px;
 }
 
 .btn {
@@ -385,6 +421,22 @@ input[type="range"]:disabled {
   transition: all 0.2s;
 }
 
+.actions-row .btn-primary {
+  flex: 1;
+}
+
+.btn-ghost {
+  width: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--red);
+  padding: 12px 18px;
+}
+
+.btn-ghost:hover {
+  border-color: var(--red);
+}
+
 .btn-primary {
   background: var(--accent);
   color: var(--bg);
@@ -393,12 +445,6 @@ input[type="range"]:disabled {
 
 .btn-primary:hover {
   background: var(--cyan);
-}
-
-.btn-primary.running {
-  background: var(--red);
-  color: var(--bg);
-  box-shadow: none;
 }
 
 .btn-secondary {

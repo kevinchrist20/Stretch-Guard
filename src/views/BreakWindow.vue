@@ -20,6 +20,13 @@ useTauriEvent("break-started", async (event) => {
   breakActive.value = true;
 });
 
+// The engine ticks the break countdown down to zero; with the camera
+// enabled it then holds at 0 until the frontend confirms the pose
+// condition via `complete_break` (or the hold backstop expires).
+useTauriEvent("break-tick", (event) => {
+  timeRemaining.value = event.payload.remaining_secs;
+});
+
 // The backend hides this window when the break ends (naturally, via
 // skip, or via stop); unmounting the overlay releases the camera.
 useTauriEvent("break-ended", () => {

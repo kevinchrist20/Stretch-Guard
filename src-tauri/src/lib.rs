@@ -1,23 +1,35 @@
 mod commands;
+mod input_guard;
 mod models;
 mod system;
 mod timer;
+mod tray;
 mod utils;
 
 use std::sync::Arc;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager,
 };
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let countdown_i = MenuItem::with_id(app, "countdown", "timer stopped", false, None::<&str>)?;
     let show_i = MenuItem::with_id(app, "show", "Open Stretch Guard", true, None::<&str>)?;
-    let pause_i = MenuItem::with_id(app, "pause", "Pause", true, None::<&str>)?;
+    let pause_i = MenuItem::with_id(app, "pause", "Start Timer", true, None::<&str>)?;
     let break_i = MenuItem::with_id(app, "break_now", "Take a Break Now", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
 
-    let menu = Menu::with_items(app, &[&show_i, &pause_i, &break_i, &quit_i])?;
+    let menu = Menu::with_items(
+        app,
+        &[&countdown_i, &show_i, &pause_i, &break_i, &sep, &quit_i],
+    )?;
+
+    app.manage(tray::TrayItems {
+        countdown: countdown_i,
+        pause: pause_i,
+    });
 
     // NOTE: there must be no "trayIcon" section in tauri.conf.json.
     // When one exists, Tauri auto-creates an icon-only tray (no menu)
@@ -46,8 +58,10 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move {
                         let state = app.state::<Arc<timer::TimerState>>().inner().clone();
-                        if state.is_running() {
-                            timer::stop_timer(app.clone(), state).await;
+                        if state.is_paused() {
+                            timer::resume_timer(app.clone(), state).await;
+                        } else if state.is_running() {
+                            timer::pause_timer(app.clone(), state).await;
                         } else {
                             timer::start_timer(app.clone(), state).await;
                         }
@@ -112,9 +126,14 @@ pub fn run() {
             commands::get_status,
             commands::update_settings,
             commands::start_timer,
+            commands::pause_timer,
+            commands::resume_timer,
             commands::stop_timer,
             commands::trigger_break_now,
+            commands::complete_break,
             commands::dismiss_break,
+            commands::get_input_guard_status,
+            commands::open_accessibility_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stretch Guard");

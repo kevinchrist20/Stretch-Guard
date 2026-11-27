@@ -1,11 +1,13 @@
 # Stretch Guard 🌿
 
-A desktop app that reminds you to stretch and move during long work sessions. Lives in your system tray, locks your screen on a schedule, detects meetings so it won't interrupt you, and optionally uses your camera to check if you're actually stretching.
+A desktop app that reminds you to stretch and move during long work sessions. Lives in your system tray, enforces breaks on a schedule, detects meetings so it won't interrupt you, and optionally uses your camera to check if you're actually stretching.
 
 ## Features
 
 - ⏱ **Configurable timer** — set work intervals (15 min – 3 hours) and break durations (5–30 min)
-- 🔒 **Screen lock** — optionally locks your screen when it's break time
+- ⏸ **Pause / resume** — step away without losing your progress; the tray and the UI stay in sync
+- 📊 **Live tray countdown** — time until the next break, right in the tray menu
+- 🔒 **Enforced breaks** — while a break runs, keyboard/mouse input is blocked system-wide (macOS Accessibility permission) until time is up and, with the camera on, you're actually standing
 - 📞 **Meeting detection** — automatically pauses when Teams, Zoom, Slack, or other meeting apps are active
 - 🖥 **System tray** — runs quietly in the background with quick-access menu
 - 📷 **Camera pose detection** — optional MediaPipe-powered sitting/standing/movement detection
@@ -59,6 +61,8 @@ stretch-guard/
 │   │   ├── lib.rs              # Tauri setup & tray wiring
 │   │   ├── commands.rs         # IPC command handlers
 │   │   ├── timer.rs            # Timer state machine & break logic
+│   │   ├── tray.rs             # Live tray menu items (countdown, pause)
+│   │   ├── input_guard.rs      # macOS CGEventTap input blocking
 │   │   ├── system.rs           # Meeting detection & screen lock
 │   │   ├── utils.rs            # Settings persistence helpers
 │   │   └── models.rs           # Shared data structures
@@ -91,6 +95,36 @@ The app scans for running processes of known meeting applications:
 
 When a meeting is detected, breaks are paused and fire as soon as the meeting ends.
 
+## Pause, Tray Countdown & Enforced Breaks
+
+The tray menu mirrors the engine live — no need to open the app:
+
+- A non-clickable status line shows the countdown: `next break in 59:32`,
+  `paused · 59:32`, `break · 09:59`, or `timer stopped`
+- **Pause** holds the countdown and keeps your elapsed time; the item flips
+  to **Resume**. Breaks themselves are never pausable.
+- Settings window changes are event-driven, so the tray and the UI can't
+  disagree about the timer state.
+
+While a break is running, the settings window hides and the fullscreen
+break window takes over. On macOS, breaks are enforced with a `CGEventTap`
+(input guard): keyboard, clicks and scrolling are swallowed system-wide
+while the overlay is up. Two things still get through:
+
+- **Escape** — the emergency exit; always ends the break
+- **Mouse movement** — so the cursor doesn't feel frozen (clicks don't work)
+
+The input guard needs the **Accessibility** permission. Without it, the
+break still runs but is only enforced by the fullscreen always-on-top
+window; the overlay shows an amber badge that opens the right System
+Settings pane. Permission is picked up automatically — even mid-break.
+
+With the camera enabled, the countdown holding at zero is not enough to
+resume work: the break ends only when MediaPipe sees you **standing or
+moving** (or confirms detection is unavailable, so a broken camera can't
+trap you). A 5-minute backstop guarantees the break always ends even if
+the frontend is unresponsive.
+
 ## Camera Pose Detection
 
 When enabled, breaks open in a dedicated fullscreen, always-on-top window
@@ -99,7 +133,7 @@ with CPU fallback):
 
 1. Detects if you're **sitting**, **standing**, or **moving**
 2. Shows a mirrored camera preview with live feedback
-3. Encourages you to actually get up and stretch
+3. Holds the break open until you actually get up (see *Enforced breaks*)
 
 The camera runs at ~2 FPS and is only on while a break is visible — closing
 or skipping the break releases the camera immediately. All processing is
