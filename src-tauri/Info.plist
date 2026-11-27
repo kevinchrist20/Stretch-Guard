@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Required for getUserMedia in the break window's webview. Without
+       this key macOS denies camera access (NotAllowedError) and the
+       pose-detection feed never starts. Tauri merges this into the app
+       bundle on `tauri build` and embeds it into the binary on
+       `tauri dev`. -->
+  <key>NSCameraUsageDescription</key>
+  <string>Stretch Guard uses the camera locally to check that you're standing during stretch breaks. Video never leaves your machine.</string>
+</dict>
+</plist>

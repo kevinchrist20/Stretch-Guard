@@ -123,7 +123,10 @@ export function usePoseDetection(enabled) {
     } catch (e) {
       console.error("Pose detection failed to start:", e);
       stop();
-      poseStatus.value = "unavailable";
+      // A macOS TCC denial (missing Info.plist key or "Don't Allow" in
+      // System Settings) is its own status so the UI can point at the
+      // fix — anything else is treated as the camera being unusable.
+      poseStatus.value = e?.name === "NotAllowedError" ? "denied" : "unavailable";
     }
   }
 

@@ -139,9 +139,12 @@ The camera runs at ~2 FPS and is only on while a break is visible — closing
 or skipping the break releases the camera immediately. All processing is
 local — no data leaves your machine.
 
-> Packaging note: a bundled macOS build needs `NSCameraUsageDescription`
-> in its Info.plist for camera access (Tauri v2 does not set it via
-> `tauri.conf.json`; merge a custom plist at packaging time).
+> Camera note: `src-tauri/Info.plist` declares `NSCameraUsageDescription`, which
+> macOS requires for `getUserMedia` — Tauri embeds it in both dev and bundled
+> builds. If macOS has already denied camera access (no prompt re-appears on
+> retry), re-enable it under System Settings → Privacy & Security → Camera.
+> A signed, bundled build additionally needs the `com.apple.security.device.camera`
+> entitlement (`bundle.macOS.entitlements`).
 
 ## License
 

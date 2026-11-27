@@ -11,9 +11,9 @@ import {
   Rotate3d,
   LoaderCircle,
   CameraOff,
+  ShieldAlert,
   ScanEye,
   Check,
-  Zap,
   Armchair,
   SkipForward,
   Lock,
@@ -50,12 +50,12 @@ const expired = computed(() => props.timeRemaining <= 0);
 const poseOk = computed(
   () => poseStatus.value === "standing" || poseStatus.value === "moving"
 );
+
+const detectionDead = computed(
+  () => poseStatus.value === "unavailable" || poseStatus.value === "denied"
+);
 const waitingForStandup = computed(
-  () =>
-    props.cameraEnabled &&
-    expired.value &&
-    !poseOk.value &&
-    poseStatus.value !== "unavailable"
+  () => props.cameraEnabled && expired.value && !poseOk.value && !detectionDead.value
 );
 
 const guardGranted = ref(true);
@@ -91,7 +91,7 @@ let completing = false;
 // the guard, hides the window and restarts the work interval.
 watch([expired, poseStatus], async () => {
   if (!expired.value || completing || !props.cameraEnabled) return;
-  if (!poseOk.value && poseStatus.value !== "unavailable") return;
+  if (!poseOk.value && !detectionDead.value) return;
   completing = true;
   try {
     await invoke("complete_break");
@@ -146,6 +146,7 @@ watch([expired, poseStatus], async () => {
       <div v-if="poseStatus" class="pose-feedback" :class="poseStatus">
         <LoaderCircle v-if="poseStatus === 'loading'" :size="15" class="spin" />
         <CameraOff v-else-if="poseStatus === 'unavailable'" :size="15" />
+        <ShieldAlert v-else-if="poseStatus === 'denied'" :size="15" />
         <ScanEye v-else-if="poseStatus === 'unknown'" :size="15" />
         <Check v-else-if="poseOk" :size="15" />
         <Armchair v-else :size="15" />
@@ -155,6 +156,9 @@ watch([expired, poseStatus], async () => {
         </template>
         <template v-else-if="poseStatus === 'unavailable'">
           camera unavailable
+        </template>
+        <template v-else-if="poseStatus === 'denied'">
+          camera blocked — allow access in System Settings
         </template>
         <template v-else-if="poseStatus === 'unknown'">
           no one detected — step into frame
@@ -317,6 +321,7 @@ h1 {
 
 .pose-feedback.loading,
 .pose-feedback.unavailable,
+.pose-feedback.denied,
 .pose-feedback.unknown,
 .pose-feedback.sitting {
   background: rgba(224, 175, 104, 0.1);
