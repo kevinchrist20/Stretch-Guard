@@ -107,7 +107,6 @@ mod imp {
         fn CFRunLoopGetCurrent() -> *mut c_void;
         fn CFRunLoopAddSource(rl: *mut c_void, source: *mut c_void, mode: *const c_void);
         fn CFRunLoopRun();
-        fn CFRelease(cf: *const c_void);
         static kCFRunLoopCommonModes: *const c_void;
     }
 
@@ -147,8 +146,6 @@ mod imp {
             if CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE) == ESCAPE_KEYCODE {
                 return event;
             }
-            // Active tap owns the event when consumed: release it.
-            CFRelease(event);
             return ptr::null_mut();
         }
 
@@ -158,7 +155,12 @@ mod imp {
         }
 
         // Everything else — clicks, scroll, drags — is swallowed.
-        CFRelease(event);
+        //
+        // Ownership: the event is retained (and later released) by the
+        // calling code regardless of the return value — returning NULL
+        // deletes it. Never CFRelease it here: the window server still
+        // touches the event after this returns, and releasing it early
+        // segfaults SkyLight (use-after-free, SIGSEGV).
         ptr::null_mut()
     }
 

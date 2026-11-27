@@ -131,14 +131,39 @@ fn random_suggestion() -> String {
 
 fn show_break_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("break") {
+        // Cover the monitor even if the fullscreen toggle misbehaves on
+        // a borderless window: pin the window to the monitor's bounds
+        // while hidden (no flicker), then ask for real fullscreen too.
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| app.primary_monitor().ok().flatten());
+        if let Some(monitor) = monitor {
+            window
+                .set_position(tauri::PhysicalPosition::new(
+                    monitor.position().x,
+                    monitor.position().y,
+                ))
+                .ok();
+            window
+                .set_size(tauri::PhysicalSize::new(
+                    monitor.size().width,
+                    monitor.size().height,
+                ))
+                .ok();
+        }
         window.show().ok();
         window.set_fullscreen(true).ok();
+        window.set_always_on_top(true).ok();
         window.set_focus().ok();
     }
 }
 
 fn hide_break_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("break") {
+        // Leave fullscreen so the next break starts from a clean state.
+        window.set_fullscreen(false).ok();
         window.hide().ok();
     }
 }

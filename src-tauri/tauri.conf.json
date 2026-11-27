@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nicegui/tauri-v2/main/.schemas/desktop-schema.json",
   "productName": "Stretch Guard",
   "version": "0.1.0",
-  "identifier": "com.stretch-guard.app",
+  "identifier": "com.stretch-guard.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
