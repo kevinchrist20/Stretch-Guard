@@ -47,6 +47,8 @@ npm run tauri build
 stretch-guard/
 ├── src/                        # Vue frontend
 │   ├── App.vue                 # Root — routes between settings & break
+│   ├── composables/
+│   │   └── useTauriEvent.js    # Lifecycle-safe event subscriptions
 │   ├── views/
 │   │   ├── Settings.vue        # Timer config & status
 │   │   └── BreakOverlay.vue    # Full-screen break prompt
@@ -67,7 +69,7 @@ stretch-guard/
 
 ## Configuration
 
-All settings are adjustable from the UI. The app starts minimized to the system tray.
+All settings are adjustable from the UI and persist across restarts. The app starts minimized to the system tray.
 
 | Setting | Range | Default |
 |---------|-------|---------|
@@ -85,7 +87,7 @@ The app scans for running processes of known meeting applications:
 - Discord
 - WebEx, FaceTime, Skype
 
-When a meeting is detected, breaks are automatically postponed.
+When a meeting is detected, breaks are paused and fire as soon as the meeting ends.
 
 ## Camera Pose Detection
 

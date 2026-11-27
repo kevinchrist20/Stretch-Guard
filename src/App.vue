@@ -1,34 +1,32 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import Settings from "./views/Settings.vue";
 import BreakOverlay from "./views/BreakOverlay.vue";
+import { useTauriEvent } from "./composables/useTauriEvent";
 
 const currentView = ref("settings"); // 'settings' | 'break'
 const breakTimeRemaining = ref(0);
 const stretchSuggestion = ref("");
 const poseStatus = ref("");
 
-onMounted(async () => {
-  // Listen for break events from the Rust backend
-  await listen("break-started", (event) => {
-    currentView.value = "break";
-    breakTimeRemaining.value = event.payload.duration_secs;
-    stretchSuggestion.value = event.payload.suggestion;
-  });
+// Break lifecycle events from the Rust backend.
+useTauriEvent("break-started", (event) => {
+  currentView.value = "break";
+  breakTimeRemaining.value = event.payload.duration_secs;
+  stretchSuggestion.value = event.payload.suggestion;
+});
 
-  await listen("break-ended", () => {
-    currentView.value = "settings";
-  });
+useTauriEvent("break-ended", () => {
+  currentView.value = "settings";
+});
 
-  await listen("break-tick", (event) => {
-    breakTimeRemaining.value = event.payload.remaining_secs;
-  });
+useTauriEvent("break-tick", (event) => {
+  breakTimeRemaining.value = event.payload.remaining_secs;
+});
 
-  await listen("pose-update", (event) => {
-    poseStatus.value = event.payload.status;
-  });
+useTauriEvent("pose-update", (event) => {
+  poseStatus.value = event.payload.status;
 });
 
 function dismissBreak() {

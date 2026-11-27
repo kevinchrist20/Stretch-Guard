@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import CountdownTimer from "../components/CountdownTimer.vue";
+import { useTauriEvent } from "../composables/useTauriEvent";
 
 const intervalMinutes = ref(60);
 const breakMinutes = ref(10);
@@ -13,22 +13,32 @@ const meetingDetected = ref(false);
 
 onMounted(async () => {
   try {
-    const settings = await invoke("get_settings");
+    const [settings, status] = await Promise.all([
+      invoke("get_settings"),
+      invoke("get_status"),
+    ]);
     intervalMinutes.value = settings.interval_minutes;
     breakMinutes.value = settings.break_minutes;
     cameraEnabled.value = settings.camera_enabled;
-    isRunning.value = settings.is_running;
+    isRunning.value = status.is_running;
   } catch (e) {
-    console.error("Failed to load settings:", e);
+    console.error("Failed to load state:", e);
   }
+});
 
-  await listen("timer-tick", (event) => {
-    nextBreakIn.value = event.payload.next_break_secs;
-  });
+// isRunning is owned by the backend: the `timer-state-changed` event
+// fires on start/stop from anywhere (UI, tray menu), so the UI never
+// tracks its own optimistic copy.
+useTauriEvent("timer-state-changed", (event) => {
+  isRunning.value = event.payload.is_running;
+});
 
-  await listen("meeting-status", (event) => {
-    meetingDetected.value = event.payload.in_meeting;
-  });
+useTauriEvent("timer-tick", (event) => {
+  nextBreakIn.value = event.payload.next_break_secs;
+});
+
+useTauriEvent("meeting-status", (event) => {
+  meetingDetected.value = event.payload.in_meeting;
 });
 
 async function saveSettings() {
@@ -48,11 +58,11 @@ async function toggleTimer() {
     await saveSettings();
     await invoke("start_timer");
   }
-  isRunning.value = !isRunning.value;
+  // No local flip — the state-changed event updates isRunning.
 }
 
-async function triggerBreakNow() {
-  await invoke("trigger_break_now");
+function triggerBreakNow() {
+  invoke("trigger_break_now");
 }
 
 watch([intervalMinutes, breakMinutes, cameraEnabled], () => {

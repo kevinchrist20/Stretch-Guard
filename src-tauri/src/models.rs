@@ -5,8 +5,6 @@ pub struct AppSettings {
     pub interval_minutes: u32,
     pub break_minutes: u32,
     pub camera_enabled: bool,
-    #[serde(default)]
-    pub is_running: bool,
 }
 
 impl Default for AppSettings {
@@ -15,9 +13,16 @@ impl Default for AppSettings {
             interval_minutes: 60,
             break_minutes: 10,
             camera_enabled: false,
-            is_running: false,
         }
     }
+}
+
+/// Live engine state. Kept separate from `AppSettings` — the running
+/// state changes constantly, settings change rarely and are persisted.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct TimerStatus {
+    pub is_running: bool,
+    pub is_on_break: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

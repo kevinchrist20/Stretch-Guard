@@ -2,36 +2,60 @@ mod models;
 mod system;
 mod timer;
 
-use models::AppSettings;
-use std::sync::atomic::Ordering;
+use models::{AppSettings, TimerStatus};
 use std::sync::Arc;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager,
+    AppHandle, Manager,
 };
+use tauri_plugin_store::StoreExt;
+
+const SETTINGS_STORE: &str = "settings.json";
+
+fn load_settings(app: &AppHandle) -> AppSettings {
+    let Ok(store) = app.store(SETTINGS_STORE) else {
+        return AppSettings::default();
+    };
+    let num = |key: &str| store.get(key).and_then(|v| v.as_u64()).map(|v| v as u32);
+    AppSettings {
+        interval_minutes: num("interval_minutes").unwrap_or(60),
+        break_minutes: num("break_minutes").unwrap_or(10),
+        camera_enabled: store
+            .get("camera_enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
+}
+
+fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
+    let store = app.store(SETTINGS_STORE).map_err(|e| e.to_string())?;
+    store.set("interval_minutes", serde_json::json!(settings.interval_minutes));
+    store.set("break_minutes", serde_json::json!(settings.break_minutes));
+    store.set("camera_enabled", serde_json::json!(settings.camera_enabled));
+    store.save().map_err(|e| e.to_string())
+}
 
 #[tauri::command]
 async fn get_settings(
     state: tauri::State<'_, Arc<timer::TimerState>>,
 ) -> Result<AppSettings, String> {
-    let settings = state.settings.lock().await.clone();
-    Ok(AppSettings {
-        is_running: state.running.load(Ordering::SeqCst),
-        ..settings
-    })
+    Ok(state.settings().await)
+}
+
+#[tauri::command]
+async fn get_status(state: tauri::State<'_, Arc<timer::TimerState>>) -> Result<TimerStatus, String> {
+    Ok(state.status().await)
 }
 
 #[tauri::command]
 async fn update_settings(
+    app: AppHandle,
     settings: AppSettings,
     state: tauri::State<'_, Arc<timer::TimerState>>,
 ) -> Result<(), String> {
-    let mut current = state.settings.lock().await;
-    current.interval_minutes = settings.interval_minutes;
-    current.break_minutes = settings.break_minutes;
-    current.camera_enabled = settings.camera_enabled;
-    Ok(())
+    state.update_settings(settings).await;
+    save_settings(&app, &state.settings().await)
 }
 
 #[tauri::command]
@@ -39,15 +63,16 @@ async fn start_timer(
     app: AppHandle,
     state: tauri::State<'_, Arc<timer::TimerState>>,
 ) -> Result<(), String> {
-    let state = Arc::clone(&state);
-    timer::start_timer(app, state).await;
+    timer::start_timer(app, Arc::clone(&state)).await;
     Ok(())
 }
 
 #[tauri::command]
-async fn stop_timer(state: tauri::State<'_, Arc<timer::TimerState>>) -> Result<(), String> {
-    let state = Arc::clone(&state);
-    timer::stop_timer(state).await;
+async fn stop_timer(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<timer::TimerState>>,
+) -> Result<(), String> {
+    timer::stop_timer(app, Arc::clone(&state)).await;
     Ok(())
 }
 
@@ -56,34 +81,16 @@ async fn trigger_break_now(
     app: AppHandle,
     state: tauri::State<'_, Arc<timer::TimerState>>,
 ) -> Result<(), String> {
-    let state_clone = Arc::clone(&state);
-
-    // Stop current timer, start a break immediately
-    timer::stop_timer(state_clone.clone()).await;
-
-    let settings = state_clone.settings.lock().await.clone();
-    let break_secs = (settings.break_minutes as u64) * 60;
-
-    app.emit(
-        "break-started",
-        models::BreakEvent {
-            duration_secs: break_secs,
-            suggestion: "Take a moment to stand, stretch, and breathe 🌿".to_string(),
-        },
-    )
-    .map_err(|e| e.to_string())?;
-
-    if let Some(window) = app.get_webview_window("main") {
-        window.show().ok();
-        window.set_focus().ok();
-    }
-
+    timer::force_break(app, Arc::clone(&state)).await;
     Ok(())
 }
 
 #[tauri::command]
-async fn dismiss_break(state: tauri::State<'_, Arc<timer::TimerState>>) -> Result<(), String> {
-    state.on_break.store(false, Ordering::SeqCst);
+async fn dismiss_break(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<timer::TimerState>>,
+) -> Result<(), String> {
+    timer::dismiss_break(app, Arc::clone(&state)).await;
     Ok(())
 }
 
@@ -98,56 +105,46 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let _tray = TrayIconBuilder::new()
         .menu(&menu)
         .tooltip("Stretch Guard — protecting your posture")
-        .on_menu_event(move |app, event| match event.id.as_ref() {
-            "show" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    window.show().unwrap();
-                    window.set_focus().unwrap();
-                }
-            }
-            "pause" => {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = app.state::<Arc<timer::TimerState>>();
-                    if state.running.load(Ordering::SeqCst) {
-                        timer::stop_timer(Arc::clone(&state)).await;
-                    } else {
-                        let state_clone = Arc::clone(&state);
-                        timer::start_timer(app.clone(), state_clone).await;
-                    }
-                });
-            }
-            "break_now" => {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = app.state::<Arc<timer::TimerState>>();
-                    let settings = state.settings.lock().await.clone();
-                    let break_secs = (settings.break_minutes as u64) * 60;
-                    app.emit(
-                        "break-started",
-                        models::BreakEvent {
-                            duration_secs: break_secs,
-                            suggestion: "Time for a stretch! 🌿".to_string(),
-                        },
-                    )
-                    .ok();
+        .on_menu_event(move |app, event| {
+            match event.id.as_ref() {
+                "show" => {
                     if let Some(window) = app.get_webview_window("main") {
                         window.show().ok();
                         window.set_focus().ok();
                     }
-                });
+                }
+                // Same code path as the UI commands, so the tray and the
+                // window can never disagree about the timer state.
+                "pause" => {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = app.state::<Arc<timer::TimerState>>().inner().clone();
+                        if state.is_running() {
+                            timer::stop_timer(app.clone(), state).await;
+                        } else {
+                            timer::start_timer(app.clone(), state).await;
+                        }
+                    });
+                }
+                "break_now" => {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = app.state::<Arc<timer::TimerState>>().inner().clone();
+                        timer::force_break(app.clone(), state).await;
+                    });
+                }
+                "quit" => {
+                    app.exit(0);
+                }
+                _ => {}
             }
-            "quit" => {
-                app.exit(0);
-            }
-            _ => {}
         })
         .on_tray_icon_event(|tray_icon, event| {
             if let tauri::tray::TrayIconEvent::Click { .. } = event {
                 let app = tray_icon.app_handle();
                 if let Some(window) = app.get_webview_window("main") {
-                    window.show().unwrap();
-                    window.set_focus().unwrap();
+                    window.show().ok();
+                    window.set_focus().ok();
                 }
             }
         })
@@ -158,14 +155,15 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let timer_state = Arc::new(timer::TimerState::new());
-
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build())
-        .manage(timer_state)
         .setup(|app| {
+            // Load persisted settings before anything can query the state.
+            let settings = load_settings(app.handle());
+            app.manage(Arc::new(timer::TimerState::with_settings(settings)));
+
             setup_tray(app.handle())?;
 
             // Hide main window on startup — lives in the tray
@@ -181,6 +179,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            get_status,
             update_settings,
             start_timer,
             stop_timer,
