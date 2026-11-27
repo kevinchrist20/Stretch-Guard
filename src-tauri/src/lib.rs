@@ -21,6 +21,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let _tray = TrayIconBuilder::new()
         .menu(&menu)
+        .show_menu_on_left_click(false)
         .tooltip("Stretch Guard — protecting your posture")
         .on_menu_event(move |app, event| {
             match event.id.as_ref() {
@@ -57,9 +58,45 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .on_tray_icon_event(|tray_icon, event| {
-            if let tauri::tray::TrayIconEvent::Click { .. } = event {
+            // Left click toggles the settings window, anchored just below
+            // the tray icon so it appears on the display you clicked.
+            // Right click opens the menu (see show_menu_on_left_click).
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Down,
+                rect,
+                ..
+            } = event
+            {
                 let app = tray_icon.app_handle();
                 if let Some(window) = app.get_webview_window("main") {
+                    if window.is_visible().unwrap_or(false) {
+                        window.hide().ok();
+                        return;
+                    }
+                    // Anchor the window just below the tray icon.
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let (icon_x, icon_y, icon_w, icon_h) = match (&rect.position, &rect.size) {
+                        (tauri::Position::Physical(p), tauri::Size::Physical(s)) => {
+                            (p.x as f64, p.y as f64, s.width as f64, s.height as f64)
+                        }
+                        (tauri::Position::Logical(p), tauri::Size::Logical(s)) => (
+                            p.to_physical(scale).x,
+                            p.to_physical(scale).y,
+                            s.to_physical(scale).width,
+                            s.to_physical(scale).height,
+                        ),
+                        _ => return,
+                    };
+                    let win_size = window.outer_size().unwrap_or_default();
+                    let x = icon_x + (icon_w - win_size.width as f64) / 2.0;
+                    let y = icon_y + icon_h + 8.0;
+                    window
+                        .set_position(tauri::PhysicalPosition::new(
+                            x.max(8.0) as i32,
+                            y.max(8.0) as i32,
+                        ))
+                        .ok();
                     window.show().ok();
                     window.set_focus().ok();
                 }
