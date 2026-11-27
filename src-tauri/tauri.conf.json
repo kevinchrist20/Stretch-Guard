@@ -33,12 +33,7 @@
         "focus": false,
         "shadow": false
       }
-    ],
-    "trayIcon": {
-      "iconPath": "icons/icon.png",
-      "iconAsTemplate": true,
-      "tooltip": "Stretch Guard"
-    }
+    ]
   },
   "bundle": {
     "active": true,
