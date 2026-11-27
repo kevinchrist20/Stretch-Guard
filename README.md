@@ -56,9 +56,11 @@ stretch-guard/
 ├── src-tauri/                  # Rust backend
 │   ├── src/
 │   │   ├── main.rs             # Entry point
-│   │   ├── lib.rs              # Tauri setup, commands, tray
+│   │   ├── lib.rs              # Tauri setup & tray wiring
+│   │   ├── commands.rs         # IPC command handlers
 │   │   ├── timer.rs            # Timer state machine & break logic
 │   │   ├── system.rs           # Meeting detection & screen lock
+│   │   ├── utils.rs            # Settings persistence helpers
 │   │   └── models.rs           # Shared data structures
 │   └── tauri.conf.json         # Tauri configuration
 ├── public/mediapipe/           # Vendored pose model (offline)
