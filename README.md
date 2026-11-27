@@ -15,54 +15,54 @@ A desktop app that reminds you to stretch and move during long work sessions. Li
 
 - **Frontend:** Vue 3 (Composition API)
 - **Backend:** Rust + Tauri v2
-- **Pose Detection:** Python sidecar (OpenCV + MediaPipe)
+- **Pose Detection:** MediaPipe Pose running in the webview (WASM, fully local)
 
 ## Prerequisites
 
 - [Rust](https://rustup.rs/) (1.70+)
 - [Node.js](https://nodejs.org/) (18+)
-- Python 3.10+ (for camera features)
 
 ## Setup
 
 ```bash
 # Install frontend dependencies
-npm install
-
-# Install Python dependencies (for camera features)
-cd sidecar
-pip install -r requirements.txt
-cd ..
+pnpm install
 
 # Run in development mode
-npm run tauri dev
+pnpm tauri dev
 
 # Build for production
-npm run tauri build
+pnpm tauri build
 ```
+
+> The Python pose-detection sidecar in `sidecar/` is kept as an optional
+> alternative backend — it is not required or wired in by default.
 
 ## Project Structure
 
 ```
 stretch-guard/
 ├── src/                        # Vue frontend
-│   ├── App.vue                 # Root — routes between settings & break
+│   ├── App.vue                 # Root — routes by window (settings vs break)
 │   ├── composables/
-│   │   └── useTauriEvent.js    # Lifecycle-safe event subscriptions
+│   │   ├── useTauriEvent.js    # Lifecycle-safe event subscriptions
+│   │   └── usePoseDetection.js # Webview pose detection (MediaPipe WASM)
 │   ├── views/
-│   │   ├── Settings.vue        # Timer config & status
-│   │   └── BreakOverlay.vue    # Full-screen break prompt
+│   │   ├── Settings.vue        # Timer config & status (main window)
+│   │   ├── BreakWindow.vue     # Break lifecycle (fullscreen break window)
+│   │   └── BreakOverlay.vue    # Full-screen break prompt + camera preview
 │   └── components/
 │       └── CountdownTimer.vue  # Reusable countdown display
 ├── src-tauri/                  # Rust backend
 │   ├── src/
 │   │   ├── main.rs             # Entry point
 │   │   ├── lib.rs              # Tauri setup, commands, tray
-│   │   ├── timer.rs            # Timer engine & break logic
+│   │   ├── timer.rs            # Timer state machine & break logic
 │   │   ├── system.rs           # Meeting detection & screen lock
 │   │   └── models.rs           # Shared data structures
 │   └── tauri.conf.json         # Tauri configuration
-└── sidecar/                    # Python pose detection
+├── public/mediapipe/           # Vendored pose model (offline)
+└── sidecar/                    # Optional Python pose detection (not wired in)
     ├── pose_detector.py        # MediaPipe pose analysis
     └── requirements.txt
 ```
@@ -91,12 +91,21 @@ When a meeting is detected, breaks are paused and fire as soon as the meeting en
 
 ## Camera Pose Detection
 
-When enabled, the Python sidecar uses MediaPipe Pose to:
-1. Detect if you're **sitting**, **standing**, or **moving**
-2. Provide real-time feedback during breaks
-3. Encourage you to actually get up and stretch
+When enabled, breaks open in a dedicated fullscreen, always-on-top window
+that runs MediaPipe Pose **entirely in the app's webview** (WASM, GPU-accelerated
+with CPU fallback):
 
-The camera runs at ~2 FPS to minimize CPU usage. All processing is local — no data leaves your machine.
+1. Detects if you're **sitting**, **standing**, or **moving**
+2. Shows a mirrored camera preview with live feedback
+3. Encourages you to actually get up and stretch
+
+The camera runs at ~2 FPS and is only on while a break is visible — closing
+or skipping the break releases the camera immediately. All processing is
+local — no data leaves your machine.
+
+> Packaging note: a bundled macOS build needs `NSCameraUsageDescription`
+> in its Info.plist for camera access (Tauri v2 does not set it via
+> `tauri.conf.json`; merge a custom plist at packaging time).
 
 ## License
 

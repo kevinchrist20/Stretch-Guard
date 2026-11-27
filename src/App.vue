@@ -1,47 +1,15 @@
 <script setup>
-import { ref } from "vue";
-import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import Settings from "./views/Settings.vue";
-import BreakOverlay from "./views/BreakOverlay.vue";
-import { useTauriEvent } from "./composables/useTauriEvent";
+import BreakWindow from "./views/BreakWindow.vue";
 
-const currentView = ref("settings"); // 'settings' | 'break'
-const breakTimeRemaining = ref(0);
-const stretchSuggestion = ref("");
-const poseStatus = ref("");
-
-// Break lifecycle events from the Rust backend.
-useTauriEvent("break-started", (event) => {
-  currentView.value = "break";
-  breakTimeRemaining.value = event.payload.duration_secs;
-  stretchSuggestion.value = event.payload.suggestion;
-});
-
-useTauriEvent("break-ended", () => {
-  currentView.value = "settings";
-});
-
-useTauriEvent("break-tick", (event) => {
-  breakTimeRemaining.value = event.payload.remaining_secs;
-});
-
-useTauriEvent("pose-update", (event) => {
-  poseStatus.value = event.payload.status;
-});
-
-function dismissBreak() {
-  invoke("dismiss_break");
-  currentView.value = "settings";
-}
+// Same bundle runs in both windows: "main" is the settings UI that
+// lives in the tray, "break" is the dedicated fullscreen overlay the
+// backend shows when a break starts.
+const isBreakWindow = getCurrentWindow().label === "break";
 </script>
 
 <template>
-  <Settings v-if="currentView === 'settings'" />
-  <BreakOverlay
-    v-else
-    :time-remaining="breakTimeRemaining"
-    :suggestion="stretchSuggestion"
-    :pose-status="poseStatus"
-    @dismiss="dismissBreak"
-  />
+  <BreakWindow v-if="isBreakWindow" />
+  <Settings v-else />
 </template>

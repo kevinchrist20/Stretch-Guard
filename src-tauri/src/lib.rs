@@ -160,6 +160,12 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .setup(|app| {
+            // Tray app: no Dock icon, no cmd-tab entry on macOS.
+            #[cfg(target_os = "macos")]
+            app.handle()
+                .set_activation_policy(tauri::ActivationPolicy::Accessory)
+                .ok();
+
             // Load persisted settings before anything can query the state.
             let settings = load_settings(app.handle());
             app.manage(Arc::new(timer::TimerState::with_settings(settings)));
@@ -176,6 +182,14 @@ pub fn run() {
             }
 
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing a window hides it instead of destroying the
+            // webview — quitting happens from the tray menu.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                window.hide().ok();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,

@@ -96,10 +96,17 @@ fn random_suggestion() -> String {
     STRETCH_SUGGESTIONS[idx].to_string()
 }
 
-fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+fn show_break_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("break") {
         window.show().ok();
+        window.set_fullscreen(true).ok();
         window.set_focus().ok();
+    }
+}
+
+fn hide_break_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("break") {
+        window.hide().ok();
     }
 }
 
@@ -174,6 +181,7 @@ async fn run_loop(app: AppHandle, state: Arc<TimerState>, cancel_rx: watch::Rece
                 if remaining_secs == 0 {
                     state.set_phase(Phase::Working { elapsed_secs: 0 }).await;
                     app.emit("break-ended", ()).ok();
+                    hide_break_window(&app);
                 } else {
                     app.emit(
                         "break-tick",
@@ -209,7 +217,7 @@ async fn begin_break(app: &AppHandle, state: &Arc<TimerState>, break_secs: u64) 
         },
     )
     .ok();
-    show_main_window(app);
+    show_break_window(app);
 }
 
 pub async fn stop_timer(app: AppHandle, state: Arc<TimerState>) {
@@ -227,6 +235,7 @@ pub async fn stop_timer(app: AppHandle, state: Arc<TimerState>) {
     if was_on_break {
         // The loop is gone, so the UI would never hear the break ended.
         app.emit("break-ended", ()).ok();
+        hide_break_window(&app);
     }
 }
 
@@ -255,4 +264,5 @@ pub async fn dismiss_break(app: AppHandle, state: Arc<TimerState>) {
         }
     }
     app.emit("break-ended", ()).ok();
+    hide_break_window(&app);
 }

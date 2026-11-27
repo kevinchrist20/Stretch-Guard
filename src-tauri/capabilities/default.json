@@ -1,12 +1,9 @@
 {
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Capability for the main and break windows",
+  "windows": ["main", "break"],
   "permissions": [
     "core:default",
-    "shell:allow-execute",
-    "shell:allow-spawn",
-    "shell:allow-stdin-write",
     "notification:default",
     "notification:allow-notify",
     "notification:allow-request-permission",

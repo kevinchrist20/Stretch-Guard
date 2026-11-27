@@ -1,13 +1,15 @@
 <script setup>
 import CountdownTimer from "../components/CountdownTimer.vue";
+import { usePoseDetection } from "../composables/usePoseDetection";
 
 const props = defineProps({
   timeRemaining: { type: Number, required: true },
-  suggestion: { type: String, default: "" },
-  poseStatus: { type: String, default: "" },
+  cameraEnabled: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["dismiss"]);
+
+const { poseStatus, cameraOn, videoRef } = usePoseDetection(props.cameraEnabled);
 
 const stretches = [
   { emoji: "🙆", name: "Neck rolls", desc: "Slowly roll your head in circles, 5 each direction" },
@@ -36,8 +38,26 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
         </div>
       </div>
 
+      <video
+        v-show="cameraOn"
+        ref="videoRef"
+        class="pose-video"
+        autoplay
+        playsinline
+        muted
+      ></video>
+
       <div v-if="poseStatus" class="pose-feedback" :class="poseStatus">
-        <template v-if="poseStatus === 'standing'">
+        <template v-if="poseStatus === 'loading'">
+          📷 Starting camera…
+        </template>
+        <template v-else-if="poseStatus === 'unavailable'">
+          📷 Camera unavailable
+        </template>
+        <template v-else-if="poseStatus === 'unknown'">
+          🤷 No one detected — step into frame
+        </template>
+        <template v-else-if="poseStatus === 'standing'">
           ✅ Great — you're standing!
         </template>
         <template v-else-if="poseStatus === 'moving'">
@@ -120,6 +140,16 @@ h1 {
   line-height: 1.4;
 }
 
+.pose-video {
+  width: 180px;
+  height: 135px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid #2a2a3a;
+  transform: scaleX(-1); /* mirror, like a mirror should be */
+  margin-bottom: 16px;
+}
+
 .pose-feedback {
   padding: 12px 20px;
   border-radius: 10px;
@@ -127,6 +157,9 @@ h1 {
   margin-bottom: 20px;
 }
 
+.pose-feedback.loading,
+.pose-feedback.unavailable,
+.pose-feedback.unknown,
 .pose-feedback.sitting {
   background: #f59e0b15;
   color: #f59e0b;
