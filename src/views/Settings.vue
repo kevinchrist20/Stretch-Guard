@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { Timer, Play, Square, Camera, Video, Coffee } from "@lucide/vue";
 import CountdownTimer from "../components/CountdownTimer.vue";
 import { useTauriEvent } from "../composables/useTauriEvent";
 
@@ -72,195 +73,343 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
 
 <template>
   <div class="settings">
-    <header>
+    <header class="titlebar">
       <div class="logo">
-        <img src="../assets/icon.svg" alt="Stretch Guard" width="40" />
-        <h1>Stretch Guard</h1>
+        <img src="../assets/icon.svg" alt="Stretch Guard" width="24" />
+        <h1>stretch_guard</h1>
       </div>
       <span v-if="meetingDetected" class="meeting-badge">
-        📞 Meeting detected — breaks paused
+        <Video :size="12" />
+        meeting — paused
       </span>
     </header>
 
-    <div class="card">
-      <h2>⏱ Timer Settings</h2>
+    <section class="card">
+      <h2><Timer :size="14" /> timer settings</h2>
 
-      <label class="field">
-        <span>Work interval</span>
-        <div class="range-row">
-          <input
-            type="range"
-            v-model.number="intervalMinutes"
-            min="15"
-            max="180"
-            step="15"
-            :disabled="isRunning"
-          />
-          <span class="value">{{ intervalMinutes }} min</span>
+      <div class="field">
+        <div class="field-head">
+          <span class="field-name">interval_minutes</span>
+          <span class="value">{{ intervalMinutes }}m</span>
         </div>
-      </label>
+        <input
+          type="range"
+          v-model.number="intervalMinutes"
+          min="15"
+          max="180"
+          step="15"
+          :disabled="isRunning"
+        />
+      </div>
 
-      <label class="field">
-        <span>Break duration</span>
-        <div class="range-row">
-          <input
-            type="range"
-            v-model.number="breakMinutes"
-            min="5"
-            max="30"
-            step="5"
-            :disabled="isRunning"
-          />
-          <span class="value">{{ breakMinutes }} min</span>
+      <div class="field">
+        <div class="field-head">
+          <span class="field-name">break_minutes</span>
+          <span class="value">{{ breakMinutes }}m</span>
         </div>
-      </label>
+        <input
+          type="range"
+          v-model.number="breakMinutes"
+          min="5"
+          max="30"
+          step="5"
+          :disabled="isRunning"
+        />
+      </div>
 
-      <label class="field toggle-field">
-        <span>📷 Camera pose detection</span>
-        <input type="checkbox" v-model="cameraEnabled" :disabled="isRunning" />
-      </label>
-    </div>
+      <button
+        class="field toggle-field"
+        role="switch"
+        :aria-checked="cameraEnabled"
+        :disabled="isRunning"
+        @click="cameraEnabled = !cameraEnabled"
+      >
+        <div class="toggle-text">
+          <span class="field-name"><Camera :size="13" /> camera_pose_detection</span>
+          <span class="field-hint">// checks you stand up during breaks</span>
+        </div>
+        <span class="switch" :class="{ on: cameraEnabled }">
+          <span class="knob" />
+        </span>
+      </button>
+    </section>
 
-    <div class="card" v-if="isRunning">
-      <h2>🟢 Active</h2>
-      <CountdownTimer :seconds="nextBreakIn" label="Next break in" />
+    <section class="card session" v-if="isRunning">
+      <h2><span class="pulse-dot" /> session_active</h2>
+      <CountdownTimer :seconds="nextBreakIn" label="next break in" />
       <button class="btn btn-secondary" @click="triggerBreakNow">
-        Take a break now
+        <Coffee :size="15" />
+        take a break now
       </button>
-    </div>
+    </section>
 
-    <div class="actions">
-      <button class="btn btn-primary" @click="toggleTimer">
-        {{ isRunning ? "⏹ Stop" : "▶ Start" }}
+    <footer class="actions">
+      <button class="btn btn-primary" :class="{ running: isRunning }" @click="toggleTimer">
+        <component :is="isRunning ? Square : Play" :size="15" :stroke-width="2.5" />
+        {{ isRunning ? "stop_guard" : "start_guard" }}
       </button>
-    </div>
+    </footer>
   </div>
 </template>
 
 <style scoped>
 .settings {
-  padding: 24px;
-  max-width: 420px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 20px 20px 0;
+  max-width: 440px;
   margin: 0 auto;
 }
 
-header {
+.settings::-webkit-scrollbar {
+  width: 8px;
+}
+
+.settings::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+.settings::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.titlebar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .logo {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 h1 {
-  font-size: 20px;
-  font-weight: 600;
-  color: #4ade80;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.5px;
 }
 
 .meeting-badge {
-  font-size: 12px;
-  background: #f59e0b22;
-  color: #f59e0b;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  background: rgba(224, 175, 104, 0.12);
+  color: var(--amber);
   padding: 4px 10px;
-  border-radius: 12px;
+  border-radius: 6px;
   white-space: nowrap;
 }
 
 .card {
-  background: #1a1a24;
-  border: 1px solid #2a2a3a;
-  border-radius: 12px;
-  padding: 20px;
-  margin-bottom: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 14px;
 }
 
 .card h2 {
-  font-size: 14px;
-  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
   margin-bottom: 16px;
-  color: #a0a0b0;
+  color: var(--muted);
+  text-transform: lowercase;
 }
 
 .field {
-  display: block;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
-.field > span {
-  display: block;
-  font-size: 13px;
-  color: #808090;
-  margin-bottom: 6px;
+.field:last-child {
+  margin-bottom: 0;
 }
 
-.range-row {
+.field-head {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
 }
 
-.range-row input[type="range"] {
-  flex: 1;
-  accent-color: #4ade80;
+.field-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.field-hint {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
 }
 
 .value {
-  font-size: 14px;
-  font-weight: 600;
-  color: #4ade80;
-  min-width: 60px;
-  text-align: right;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--accent);
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .toggle-field {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
 }
 
-.toggle-field input[type="checkbox"] {
-  accent-color: #4ade80;
-  width: 18px;
-  height: 18px;
+.toggle-field:disabled {
+  cursor: not-allowed;
+}
+
+.toggle-field:disabled .switch {
+  opacity: 0.45;
+}
+
+.switch {
+  flex-shrink: 0;
+  width: 38px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--border);
+  padding: 3px;
+  transition: background 0.2s;
+}
+
+.switch.on {
+  background: var(--accent);
+}
+
+.knob {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--surface);
+  transition: transform 0.2s;
+}
+
+.switch.on .knob {
+  transform: translateX(16px);
+  background: var(--bg);
+}
+
+.session {
+  border-color: rgba(122, 162, 247, 0.4);
+}
+
+.session h2 {
+  color: var(--accent);
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
 .actions {
-  margin-top: 8px;
+  position: sticky;
+  bottom: 0;
+  margin: 4px -20px 0;
+  padding: 10px 20px 14px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 45%);
 }
 
 .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
   padding: 12px;
   border: none;
   border-radius: 10px;
-  font-size: 15px;
-  font-weight: 600;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .btn-primary {
-  background: #4ade80;
-  color: #0f0f14;
+  background: var(--accent);
+  color: var(--bg);
+  box-shadow: 0 0 20px var(--accent-soft);
 }
 
 .btn-primary:hover {
-  background: #22c55e;
+  background: var(--cyan);
+}
+
+.btn-primary.running {
+  background: var(--red);
+  color: var(--bg);
+  box-shadow: none;
 }
 
 .btn-secondary {
-  background: #2a2a3a;
-  color: #e0e0e0;
-  margin-top: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  margin-top: 14px;
 }
 
 .btn-secondary:hover {
-  background: #3a3a4a;
+  border-color: var(--accent);
+  color: var(--accent);
 }
 </style>

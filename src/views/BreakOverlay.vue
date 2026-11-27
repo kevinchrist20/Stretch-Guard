@@ -1,5 +1,19 @@
 <script setup>
 import CountdownTimer from "../components/CountdownTimer.vue";
+import {
+  RotateCw,
+  PersonStanding,
+  Footprints,
+  Eye,
+  Dumbbell,
+  Rotate3d,
+  LoaderCircle,
+  CameraOff,
+  ScanEye,
+  Check,
+  Armchair,
+  SkipForward,
+} from "@lucide/vue";
 import { usePoseDetection } from "../composables/usePoseDetection";
 
 const props = defineProps({
@@ -12,12 +26,12 @@ const emit = defineEmits(["dismiss"]);
 const { poseStatus, cameraOn, videoRef } = usePoseDetection(props.cameraEnabled);
 
 const stretches = [
-  { emoji: "🙆", name: "Neck rolls", desc: "Slowly roll your head in circles, 5 each direction" },
-  { emoji: "🤸", name: "Standing stretch", desc: "Reach for the ceiling, then touch your toes" },
-  { emoji: "🚶", name: "Walk around", desc: "Take a short walk — refill your water" },
-  { emoji: "👀", name: "Eye rest", desc: "Look at something 20ft away for 20 seconds" },
-  { emoji: "💪", name: "Shoulder shrugs", desc: "Raise shoulders to ears, hold 5s, release. Repeat 10x" },
-  { emoji: "🧘", name: "Seated twist", desc: "Sit tall, twist torso left then right, hold each 15s" },
+  { icon: RotateCw, name: "neck rolls", desc: "Slowly roll your head in circles, 5 each direction" },
+  { icon: PersonStanding, name: "standing stretch", desc: "Reach for the ceiling, then touch your toes" },
+  { icon: Footprints, name: "walk around", desc: "Take a short walk — refill your water" },
+  { icon: Eye, name: "eye rest", desc: "Look at something 20ft away for 20 seconds" },
+  { icon: Dumbbell, name: "shoulder shrugs", desc: "Raise shoulders to ears, hold 5s, release. Repeat 10x" },
+  { icon: Rotate3d, name: "seated twist", desc: "Sit tall, twist torso left then right, hold each 15s" },
 ];
 
 const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
@@ -27,11 +41,13 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
   <div class="overlay">
     <div class="break-card">
       <div class="glow"></div>
-      <h1>Time to stretch! 🌿</h1>
-      <CountdownTimer :seconds="timeRemaining" label="Break ends in" large />
+      <h1>time to stretch<span class="cursor">_</span></h1>
+      <CountdownTimer :seconds="timeRemaining" label="break ends in" large />
 
       <div class="suggestion">
-        <span class="emoji">{{ currentStretch.emoji }}</span>
+        <span class="stretch-icon">
+          <component :is="currentStretch.icon" :size="22" />
+        </span>
         <div>
           <strong>{{ currentStretch.name }}</strong>
           <p>{{ currentStretch.desc }}</p>
@@ -48,28 +64,35 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
       ></video>
 
       <div v-if="poseStatus" class="pose-feedback" :class="poseStatus">
+        <LoaderCircle v-if="poseStatus === 'loading'" :size="15" class="spin" />
+        <CameraOff v-else-if="poseStatus === 'unavailable'" :size="15" />
+        <ScanEye v-else-if="poseStatus === 'unknown'" :size="15" />
+        <Check v-else-if="poseStatus === 'standing' || poseStatus === 'moving'" :size="15" />
+        <Armchair v-else :size="15" />
+
         <template v-if="poseStatus === 'loading'">
-          📷 Starting camera…
+          starting camera…
         </template>
         <template v-else-if="poseStatus === 'unavailable'">
-          📷 Camera unavailable
+          camera unavailable
         </template>
         <template v-else-if="poseStatus === 'unknown'">
-          🤷 No one detected — step into frame
+          no one detected — step into frame
         </template>
         <template v-else-if="poseStatus === 'standing'">
-          ✅ Great — you're standing!
+          great — you're standing!
         </template>
         <template v-else-if="poseStatus === 'moving'">
-          🏃 Nice — keep moving!
+          nice — keep moving!
         </template>
         <template v-else>
-          🪑 Still sitting — try to stand up and stretch
+          still sitting — try to stand up and stretch
         </template>
       </div>
 
       <button class="dismiss-btn" @click="emit('dismiss')">
-        Skip this break
+        <SkipForward :size="14" />
+        skip this break
       </button>
     </div>
   </div>
@@ -79,7 +102,7 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.92);
+  background: rgba(10, 10, 15, 0.92);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -100,60 +123,82 @@ const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 300px;
-  height: 300px;
-  background: radial-gradient(circle, #4ade8020 0%, transparent 70%);
+  width: 320px;
+  height: 320px;
+  background: radial-gradient(circle, rgba(122, 162, 247, 0.12) 0%, transparent 70%);
   pointer-events: none;
 }
 
 h1 {
-  font-size: 28px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
   margin-bottom: 24px;
-  color: #4ade80;
+  color: var(--text);
+}
+
+.cursor {
+  color: var(--accent);
+  animation: blink 1.1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
 }
 
 .suggestion {
   display: flex;
   align-items: center;
   gap: 16px;
-  background: #1a1a24;
-  border: 1px solid #2a2a3a;
-  border-radius: 12px;
-  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px 20px;
   margin: 24px 0;
   text-align: left;
 }
 
-.emoji {
-  font-size: 36px;
+.stretch-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .suggestion strong {
   display: block;
-  color: #e0e0e0;
+  color: var(--text);
   margin-bottom: 4px;
+  text-transform: lowercase;
 }
 
 .suggestion p {
-  color: #808090;
-  font-size: 13px;
-  line-height: 1.4;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .pose-video {
   width: 180px;
   height: 135px;
   object-fit: cover;
-  border-radius: 12px;
-  border: 1px solid #2a2a3a;
+  border-radius: 10px;
+  border: 1px solid var(--border);
   transform: scaleX(-1); /* mirror, like a mirror should be */
   margin-bottom: 16px;
 }
 
 .pose-feedback {
-  padding: 12px 20px;
-  border-radius: 10px;
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-size: 13px;
   margin-bottom: 20px;
 }
 
@@ -161,29 +206,41 @@ h1 {
 .pose-feedback.unavailable,
 .pose-feedback.unknown,
 .pose-feedback.sitting {
-  background: #f59e0b15;
-  color: #f59e0b;
+  background: rgba(224, 175, 104, 0.1);
+  color: var(--amber);
 }
 
 .pose-feedback.standing,
 .pose-feedback.moving {
-  background: #4ade8015;
-  color: #4ade80;
+  background: rgba(125, 207, 255, 0.1);
+  color: var(--cyan);
+}
+
+.spin {
+  animation: spin 1.5s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .dismiss-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   background: none;
-  border: 1px solid #3a3a4a;
-  color: #606070;
+  border: 1px solid var(--border);
+  color: var(--muted);
   padding: 10px 24px;
   border-radius: 8px;
   cursor: pointer;
+  font-family: var(--mono);
   font-size: 13px;
   transition: all 0.2s;
 }
 
 .dismiss-btn:hover {
-  border-color: #606070;
-  color: #a0a0b0;
+  border-color: var(--muted);
+  color: var(--text);
 }
 </style>
