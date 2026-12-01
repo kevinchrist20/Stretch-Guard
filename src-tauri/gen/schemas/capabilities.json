@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Capability for the main and break windows","local":true,"windows":["main","break"],"permissions":["core:default","notification:default","notification:allow-notify","notification:allow-request-permission","store:default"]}}
+{"default":{"identifier":"default","description":"Capability for the main and break windows","local":true,"windows":["main","break"],"permissions":["core:default","notification:default","notification:allow-notify","notification:allow-request-permission","process:default","store:default","updater:default"]}}

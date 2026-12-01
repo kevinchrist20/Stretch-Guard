@@ -1,9 +1,10 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { Timer, Play, Square, Camera, Video, Coffee, Pause } from "@lucide/vue";
+import { Timer, Play, Square, Camera, Video, Coffee, Pause, RefreshCw, Download, RotateCcw } from "@lucide/vue";
 import CountdownTimer from "../components/CountdownTimer.vue";
 import { useTauriEvent } from "../composables/useTauriEvent";
+import { useUpdater } from "../composables/useUpdater";
 
 const intervalMinutes = ref(60);
 const breakMinutes = ref(10);
@@ -12,8 +13,12 @@ const isRunning = ref(false);
 const isPaused = ref(false);
 const nextBreakIn = ref(0);
 const meetingDetected = ref(false);
+const updater = useUpdater();
 
 onMounted(async () => {
+  // Silent auto-update check — never interrupts, only surfaces a banner.
+  updater.initialize();
+
   try {
     const [settings, status] = await Promise.all([
       invoke("get_settings"),
@@ -152,6 +157,51 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
         <Coffee :size="15" />
         take a break now
       </button>
+    </section>
+
+    <section class="card update" v-if="updater.isVisible.value">
+      <h2><RefreshCw :size="14" /> update_available</h2>
+
+      <template v-if="updater.status.value === 'available'">
+        <p class="update-text">v{{ updater.newVersion.value }} is ready to install</p>
+        <div class="update-row">
+          <button class="btn btn-primary" @click="updater.startDownload">
+            <Download :size="14" />
+            download
+          </button>
+          <button class="btn btn-ghost" @click="updater.dismiss">later</button>
+        </div>
+      </template>
+
+      <template v-else-if="updater.status.value === 'downloading'">
+        <p class="update-text">downloading — {{ updater.progressPercent.value }}%</p>
+        <div class="progress">
+          <div class="progress-fill" :style="{ width: updater.progressPercent.value + '%' }" />
+        </div>
+      </template>
+
+      <template v-else-if="updater.status.value === 'downloaded'">
+        <p class="update-text">update downloaded — restart to apply</p>
+        <div class="update-row">
+          <button class="btn btn-primary" @click="updater.installNow">
+            <RotateCcw :size="14" />
+            restart &amp; update
+          </button>
+          <button class="btn btn-ghost" @click="updater.dismiss">later</button>
+        </div>
+      </template>
+
+      <template v-else-if="updater.status.value === 'installing'">
+        <p class="update-text">restarting into the new version…</p>
+      </template>
+
+      <template v-else-if="updater.status.value === 'error'">
+        <p class="update-text update-error">{{ updater.errorMessage.value }}</p>
+        <div class="update-row">
+          <button class="btn btn-secondary" @click="updater.startDownload">retry</button>
+          <button class="btn btn-ghost" @click="updater.dismiss">later</button>
+        </div>
+      </template>
     </section>
 
     <footer class="actions">
@@ -389,6 +439,50 @@ input[type="range"]:disabled {
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
+}
+
+.update {
+  border-color: rgba(122, 162, 247, 0.4);
+}
+
+.update h2 {
+  color: var(--accent);
+}
+
+.update-text {
+  font-size: 12px;
+  color: var(--text);
+  margin: 0 0 12px;
+}
+
+.update-error {
+  color: var(--amber);
+}
+
+.update-row {
+  display: flex;
+  gap: 10px;
+}
+
+.update-row .btn {
+  flex: 1;
+  width: auto;
+  padding: 10px;
+  font-size: 12px;
+}
+
+.progress {
+  height: 5px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-soft);
+  transition: width 0.2s ease;
 }
 
 .actions {

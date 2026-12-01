@@ -9,6 +9,7 @@ A desktop app that reminds you to stretch and move during long work sessions. Li
 - 📊 **Live tray countdown** — time until the next break, right in the tray menu
 - 🔒 **Enforced breaks** — while a break runs, keyboard/mouse input is blocked system-wide (macOS Accessibility permission) until time is up and, with the camera on, you're actually standing
 - 📞 **Meeting detection** — automatically pauses when Teams, Zoom, Slack, or other meeting apps are active
+- 🔄 **In-app updates** — a silent check after launch; when a new release is found, a banner offers download with live progress and restart-to-apply
 - 🖥 **System tray** — runs quietly in the background with quick-access menu
 - 📷 **Camera pose detection** — optional MediaPipe-powered sitting/standing/movement detection
 - 🧘 **Stretch suggestions** — randomized exercise prompts for each break
