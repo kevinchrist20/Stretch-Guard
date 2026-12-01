@@ -106,13 +106,12 @@ pub fn run() {
 
             setup_tray(app.handle())?;
 
-            // Hide main window on startup — lives in the tray
+            // Hide main window on startup — lives in the tray. The main
+            // window config already sets `visible: false`, so this only
+            // matters on macOS (no Dock/cmd-tab entry for accessory apps).
+            #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
-                // On macOS, hide from dock when window is hidden
-                #[cfg(target_os = "macos")]
-                {
-                    window.hide().ok();
-                }
+                window.hide().ok();
             }
 
             Ok(())
