@@ -288,7 +288,15 @@ async fn run_loop(app: AppHandle, state: Arc<TimerState>, cancel_rx: watch::Rece
                     // and fire the break as soon as the meeting ends.
                     let in_meeting = crate::system::is_in_meeting();
                     app.emit("meeting-status", MeetingStatus { in_meeting }).ok();
-                    if !in_meeting {
+                    if in_meeting {
+                        // Keep the UI and tray in sync while holding —
+                        // without a tick the frontend freezes on the last
+                        // emitted second (00:01) and the hold looks like
+                        // the timer is broken.
+                        app.emit("timer-tick", TimerTick { next_break_secs: 0 })
+                            .ok();
+                        tray::update_countdown(&app, "meeting · break on hold");
+                    } else {
                         begin_break(&app, &state, break_secs).await;
                     }
                 } else {
