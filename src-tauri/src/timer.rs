@@ -1,17 +1,15 @@
 use crate::models::*;
 use crate::tray;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{watch, Mutex};
 
-/// How long the engine will wait past countdown zero for the frontend
-/// to confirm the pose condition. Backstop so a stuck frontend (or a
-/// user with a dead camera feed) can never be trapped indefinitely —
-/// Escape still works before this, but this bound holds even if the
-/// webview is completely unresponsive.
-const HOLD_MAX_SECS: u64 = 300;
+/// The input guard may never outlive a break by more than this grace
+/// period. A watchdog releases it even if the timer loop or the webview
+/// gets stuck — a locked machine is never an acceptable failure mode.
+const GUARD_WATCHDOG_GRACE_SECS: u64 = 30;
 
 /// What the timer loop is currently counting. The loop transitions
 /// between the two phases and every command either mutates the phase
@@ -21,9 +19,8 @@ const HOLD_MAX_SECS: u64 = 300;
 pub enum Phase {
     /// Counting down to the next break; `elapsed_secs` ticks up.
     Working { elapsed_secs: u64 },
-    /// Break in progress; `remaining_secs` ticks down. Reaching 0 with
-    /// the camera enabled holds here until the frontend confirms the
-    /// user met the pose condition (`complete_break`).
+    /// Break in progress; `remaining_secs` ticks down. At zero the break
+    /// always ends — the camera can only finish it early, never extend it.
     OnBreak { remaining_secs: u64 },
 }
 
@@ -36,9 +33,10 @@ pub struct TimerState {
     /// Set from the UI/tray to jump into a break on the next tick.
     force_break: AtomicBool,
     cancel_token: Mutex<Option<watch::Sender<bool>>>,
-    /// When the OnBreak countdown hit zero with the camera on — marks
-    /// the start of the pose-verification hold.
-    hold_since: Mutex<Option<Instant>>,
+    /// Monotonic id for the current break. Incremented when a break
+    /// starts and when it ends, so a late camera ack or a stale watchdog
+    /// from a previous break is a no-op.
+    guard_epoch: AtomicU64,
 }
 
 impl TimerState {
@@ -55,7 +53,7 @@ impl TimerState {
             paused: AtomicBool::new(false),
             force_break: AtomicBool::new(false),
             cancel_token: Mutex::new(None),
-            hold_since: Mutex::new(None),
+            guard_epoch: AtomicU64::new(0),
         }
     }
 
@@ -174,28 +172,63 @@ fn hide_main_window(app: &AppHandle) {
     }
 }
 
-/// The single transition into a break — arms the input guard, hides the
-/// settings window and shows the fullscreen overlay. Both natural
-/// expiry and manual triggers come through here.
+/// The single transition into a break — shows the fullscreen overlay,
+/// hides the settings window and, when it is safe to do so, arms the
+/// input guard. Both natural expiry and manual triggers come through here.
 async fn begin_break(app: &AppHandle, state: &Arc<TimerState>, break_secs: u64) {
+    let settings = state.settings().await;
+    // New break, new epoch: a late camera ack or a watchdog belonging to
+    // a previous break can no longer touch this one.
+    let generation = state.guard_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+
     state
         .set_phase(Phase::OnBreak {
             remaining_secs: break_secs,
         })
         .await;
-    *state.hold_since.lock().await = None;
 
-    crate::input_guard::enable(app);
     hide_main_window(app);
     app.emit(
         "break-started",
         BreakEvent {
             duration_secs: break_secs,
             suggestion: random_suggestion(),
+            camera_enabled: settings.camera_enabled,
+            generation,
         },
     )
     .ok();
     show_break_window(app);
+
+    // A camera-enabled break does not arm the input guard yet. The break
+    // window must first start the camera and settle any macOS permission
+    // prompt — asking for permission while the app has already swallowed
+    // the user's clicks is exactly how you trap someone. The overlay
+    // calls `arm_break_guard` once the camera is running or has failed;
+    // if it never does, the break simply stays unenforced (fail open).
+    if !settings.camera_enabled {
+        crate::input_guard::enable(app);
+        // The overlay is already visible and Escape may have ended the
+        // break while we were arming. Never leave input swallowed for a
+        // break that no longer exists.
+        if state.guard_epoch.load(Ordering::SeqCst) != generation {
+            crate::input_guard::disable();
+        }
+    }
+
+    // Backstop: if the timer loop or the webview never ends this break,
+    // release input and close the window anyway. Enforcement is allowed
+    // to fail, never to outlive the break.
+    let app_wd = app.clone();
+    let state_wd = Arc::clone(state);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(break_secs + GUARD_WATCHDOG_GRACE_SECS)).await;
+        if state_wd.guard_epoch.load(Ordering::SeqCst) == generation
+            && matches!(state_wd.phase().await, Phase::OnBreak { .. })
+        {
+            end_break(&app_wd, &state_wd).await;
+        }
+    });
 
     tray::update_countdown(app, &format!("break · {}", tray::fmt_duration(break_secs)));
     tray::update_pause_label(app, state.status().await);
@@ -205,9 +238,10 @@ async fn begin_break(app: &AppHandle, state: &Arc<TimerState>, break_secs: u64) 
 /// restarts the work interval and hides the break window. The main
 /// window stays hidden; the user reopens it from the tray.
 async fn end_break(app: &AppHandle, state: &Arc<TimerState>) {
+    // Invalidate any pending camera ack / watchdog before releasing.
+    state.guard_epoch.fetch_add(1, Ordering::SeqCst);
     crate::input_guard::disable();
     state.set_phase(Phase::Working { elapsed_secs: 0 }).await;
-    *state.hold_since.lock().await = None;
     app.emit("break-ended", ()).ok();
     hide_break_window(app);
 
@@ -320,23 +354,9 @@ async fn run_loop(app: AppHandle, state: Arc<TimerState>, cancel_rx: watch::Rece
             }
             Phase::OnBreak { remaining_secs } => {
                 if remaining_secs == 0 {
-                    // Countdown reached zero. With the camera enabled the
-                    // frontend verifies the pose condition (standing or
-                    // moving) and calls `complete_break`; hold until then,
-                    // bounded by HOLD_MAX_SECS.
-                    if settings.camera_enabled {
-                        let mut hold_since = state.hold_since.lock().await;
-                        let since = *hold_since.get_or_insert_with(Instant::now);
-                        if since.elapsed() < Duration::from_secs(HOLD_MAX_SECS) {
-                            app.emit(
-                                "break-tick",
-                                serde_json::json!({ "remaining_secs": 0 }),
-                            )
-                            .ok();
-                            tray::update_countdown(&app, "break · stand up to finish");
-                            continue;
-                        }
-                    }
+                    // Enforcement never outlives the timer. The camera
+                    // may finish the break early via `complete_break`,
+                    // but it can never hold the user past zero.
                     end_break(&app, &state).await;
                 } else {
                     app.emit(
@@ -433,8 +453,34 @@ pub async fn force_break(app: AppHandle, state: Arc<TimerState>) {
     }
 }
 
-/// Frontend confirms the break conditions were met (or the countdown
-/// expired without a camera). Ends the break normally.
+/// Called by the break overlay once the camera is running or has
+/// definitively failed. Only then is it safe to swallow input: no macOS
+/// permission prompt can be waiting behind the fullscreen window.
+pub async fn arm_break_guard(app: AppHandle, state: Arc<TimerState>, generation: u64) {
+    if state.guard_epoch.load(Ordering::SeqCst) != generation {
+        return;
+    }
+    if !matches!(state.phase().await, Phase::OnBreak { .. }) {
+        return;
+    }
+    // Only camera-enabled breaks defer the arm; every other path already
+    // armed the guard in `begin_break`.
+    if !state.settings().await.camera_enabled {
+        return;
+    }
+    crate::input_guard::enable(&app);
+    // Escape can land between the camera settling and this arm. If the
+    // break is gone, undo the arm immediately — a late ack must never
+    // leave the machine locked with no overlay.
+    if state.guard_epoch.load(Ordering::SeqCst) != generation {
+        crate::input_guard::disable();
+    }
+}
+
+/// Frontend confirms the break condition was met — the camera saw the
+/// user standing or moving. Ends the break early. The countdown ending
+/// is handled by the timer loop, so a camera that can't see the user
+/// never keeps them locked.
 pub async fn complete_break(app: AppHandle, state: Arc<TimerState>) {
     if matches!(state.phase().await, Phase::OnBreak { .. }) {
         end_break(&app, &state).await;

@@ -74,14 +74,28 @@ pub async fn trigger_break_now(
     Ok(())
 }
 
-/// Frontend confirms the break conditions were met (time elapsed and,
-/// with the camera on, the user is standing or moving).
+/// Frontend confirms the break condition was met — the camera saw the
+/// user standing or moving.
 #[tauri::command]
 pub async fn complete_break(
     app: AppHandle,
     state: tauri::State<'_, Arc<timer::TimerState>>,
 ) -> Result<(), String> {
     timer::complete_break(app, Arc::clone(&state)).await;
+    Ok(())
+}
+
+/// Arms the input guard for a camera-enabled break. The break overlay
+/// only calls this once the camera is running or has definitively
+/// failed, so a macOS permission prompt can never appear behind locked
+/// input.
+#[tauri::command]
+pub async fn arm_break_guard(
+    app: AppHandle,
+    generation: u64,
+    state: tauri::State<'_, Arc<timer::TimerState>>,
+) -> Result<(), String> {
+    timer::arm_break_guard(app, Arc::clone(&state), generation).await;
     Ok(())
 }
 
@@ -106,5 +120,19 @@ pub async fn get_input_guard_status() -> Result<input_guard::GuardStatus, String
 #[tauri::command]
 pub async fn open_accessibility_settings() -> Result<(), String> {
     input_guard::open_permission_settings();
+    Ok(())
+}
+
+/// Opens the macOS camera privacy pane. The settings window calls this
+/// when camera access has been denied.
+#[tauri::command]
+pub fn open_camera_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }

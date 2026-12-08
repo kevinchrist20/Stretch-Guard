@@ -132,9 +132,11 @@ pub fn run() {
             commands::stop_timer,
             commands::trigger_break_now,
             commands::complete_break,
+            commands::arm_break_guard,
             commands::dismiss_break,
             commands::get_input_guard_status,
             commands::open_accessibility_settings,
+            commands::open_camera_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stretch Guard");

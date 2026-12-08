@@ -30,6 +30,11 @@ pub struct TimerStatus {
 pub struct BreakEvent {
     pub duration_secs: u64,
     pub suggestion: String,
+    pub camera_enabled: bool,
+    /// Monotonic id for this break. The break window echoes it back when
+    /// it asks the backend to arm the input guard, so a late ack from an
+    /// old break can never lock a new one.
+    pub generation: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
