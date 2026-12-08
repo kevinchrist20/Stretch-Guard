@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-08
+
+### Fixed
+
+- Enforced breaks could lock the machine behind an unanswerable macOS camera permission prompt: the input guard was armed before the camera started, so clicks were swallowed while the system dialog was open. Camera permission is now requested in the settings window, and the guard is armed only after the camera has started or definitively failed.
+- The input guard could remain active if the timer loop or break webview stalled. A watchdog now releases the guard and closes the break window after the break duration plus 30 seconds.
+- A late camera acknowledgement could arm the guard after the break had been dismissed. Guard arming is now tagged with a per-break generation and re-checked immediately after arming.
+- The break overlay showed a "skip break" button that could not be clicked while the input guard was active. It now shows the Esc hint instead.
+
+### Changed
+
+- Camera pose detection is now a nudge rather than a gate: standing or moving finishes a break early, but the camera can never hold a break past the countdown.
+- The camera permission flow now includes a short preview in the settings window and clearer denied/unavailable states.
+- `break-started` now carries the camera setting and break generation, so the break window no longer re-reads settings mid-break.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

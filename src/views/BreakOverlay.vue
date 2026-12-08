@@ -18,7 +18,6 @@ import {
   SkipForward,
   Lock,
   LockOpen,
-  AlarmClock,
 } from "@lucide/vue";
 import { usePoseDetection } from "../composables/usePoseDetection";
 import { useTauriEvent } from "../composables/useTauriEvent";
@@ -26,6 +25,7 @@ import { useTauriEvent } from "../composables/useTauriEvent";
 const props = defineProps({
   timeRemaining: { type: Number, required: true },
   cameraEnabled: { type: Boolean, default: false },
+  breakGeneration: { type: Number, default: 0 },
 });
 
 const emit = defineEmits(["dismiss"]);
@@ -43,24 +43,71 @@ const stretches = [
 
 const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
 
-// The countdown holds at zero while the camera verifies the pose
-// condition. Break ends (and the input guard releases) once the user
-// is standing or moving.
-const expired = computed(() => props.timeRemaining <= 0);
 const poseOk = computed(
   () => poseStatus.value === "standing" || poseStatus.value === "moving"
 );
 
-const detectionDead = computed(
-  () => poseStatus.value === "unavailable" || poseStatus.value === "denied"
+// Camera-enabled breaks keep input unlocked until the camera has either
+// started or definitively failed. The backend only arms the guard on
+// this signal, so a macOS permission prompt can never appear while the
+// app is already swallowing clicks and keys.
+const guardGranted = ref(true);
+const guardArmed = ref(!props.cameraEnabled);
+const cameraSettled = computed(
+  () =>
+    !props.cameraEnabled ||
+    cameraOn.value ||
+    poseStatus.value === "denied" ||
+    poseStatus.value === "unavailable"
 );
-const waitingForStandup = computed(
-  () => props.cameraEnabled && expired.value && !poseOk.value && !detectionDead.value
+const guardPending = computed(() => props.cameraEnabled && !guardArmed.value);
+// While the guard is actually swallowing clicks, the skip button is a
+// lie. Show the Esc hint instead; the button only appears when clicks
+// can reach it.
+const guardLocked = computed(
+  () => guardArmed.value && guardGranted.value && !guardPending.value
 );
 
-const guardGranted = ref(true);
 useTauriEvent("input-guard-status", (event) => {
   guardGranted.value = event.payload.granted;
+});
+
+async function armGuardIfSettled() {
+  if (guardArmed.value || !cameraSettled.value) return;
+  try {
+    await invoke("arm_break_guard", { generation: props.breakGeneration });
+    guardArmed.value = true;
+  } catch (e) {
+    console.error("Failed to arm input guard:", e);
+  }
+}
+
+watch([cameraOn, poseStatus], armGuardIfSettled, { immediate: true });
+
+// The camera is an accelerant, not a gate: standing or moving finishes
+// the break early. The timer still ends it at zero either way, so a
+// camera that can't see you can never keep you locked.
+const finishing = ref(false);
+let finishTimer = null;
+
+watch(poseOk, (ok) => {
+  if (!props.cameraEnabled) return;
+  if (!ok) {
+    if (finishTimer) {
+      clearTimeout(finishTimer);
+      finishTimer = null;
+    }
+    finishing.value = false;
+    return;
+  }
+  if (finishTimer) return;
+  finishing.value = true;
+  finishTimer = setTimeout(() => {
+    finishTimer = null;
+    invoke("complete_break").catch((e) =>
+      console.error("Failed to finish break early:", e)
+    );
+  }, 1200);
 });
 
 onMounted(async () => {
@@ -72,7 +119,10 @@ onMounted(async () => {
   window.addEventListener("keydown", onKeyDown);
 });
 
-onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
+onUnmounted(() => {
+  if (finishTimer) clearTimeout(finishTimer);
+  window.removeEventListener("keydown", onKeyDown);
+});
 
 // Emergency exit: works even while input is blocked, because the
 // backend's event tap passes Escape through to this window.
@@ -80,25 +130,13 @@ function onKeyDown(e) {
   if (e.key === "Escape") emit("dismiss");
 }
 
+function onGuardBadgeClick() {
+  if (!guardPending.value && !guardGranted.value) openPermissionSettings();
+}
+
 function openPermissionSettings() {
   invoke("open_accessibility_settings");
 }
-
-let completing = false;
-// Camera-enabled breaks hold at zero until the pose condition is met
-// (standing or moving) — or until detection is confirmed dead, in
-// which case the user shouldn't be trapped. The backend then releases
-// the guard, hides the window and restarts the work interval.
-watch([expired, poseStatus], async () => {
-  if (!expired.value || completing || !props.cameraEnabled) return;
-  if (!poseOk.value && !detectionDead.value) return;
-  completing = true;
-  try {
-    await invoke("complete_break");
-  } finally {
-    completing = false;
-  }
-});
 </script>
 
 <template>
@@ -108,20 +146,23 @@ watch([expired, poseStatus], async () => {
 
       <div
         class="guard-badge"
-        :class="guardGranted ? 'locked' : 'open'"
-        @click="guardGranted ? null : openPermissionSettings()"
+        :class="guardPending ? 'pending' : guardGranted ? 'locked' : 'open'"
+        @click="onGuardBadgeClick"
       >
-        <Lock v-if="guardGranted" :size="12" />
+        <LoaderCircle v-if="guardPending" :size="12" class="spin" />
+        <Lock v-else-if="guardGranted" :size="12" />
         <LockOpen v-else :size="12" />
-        {{ guardGranted ? "input locked — esc to skip" : "unenforced — grant accessibility" }}
+        <span v-if="guardPending">camera starting — input stays free</span>
+        <span v-else-if="guardGranted">input locked — esc to skip</span>
+        <span v-else>unenforced — grant accessibility</span>
       </div>
 
       <h1>time to stretch<span class="cursor">_</span></h1>
       <CountdownTimer :seconds="timeRemaining" label="break ends in" large />
 
-      <div v-if="waitingForStandup" class="expired-banner">
-        <AlarmClock :size="15" />
-        time's up — stand up to end the break
+      <div v-if="finishing" class="finish-banner">
+        <Check :size="15" />
+        nice — you're up! finishing the break…
       </div>
 
       <div class="suggestion">
@@ -155,26 +196,29 @@ watch([expired, poseStatus], async () => {
           starting camera…
         </template>
         <template v-else-if="poseStatus === 'unavailable'">
-          camera unavailable
+          camera unavailable — the break still ends on time
         </template>
         <template v-else-if="poseStatus === 'denied'">
-          camera blocked — allow access in System Settings
+          camera blocked — the break still ends on time
         </template>
         <template v-else-if="poseStatus === 'unknown'">
-          no one detected — step into frame
+          no one detected — step into frame to finish early
         </template>
         <template v-else-if="poseStatus === 'standing'">
           great — you're standing!
         </template>
         <template v-else-if="poseStatus === 'moving'">
-          nice — keep moving!
+          nice — you're moving!
         </template>
         <template v-else>
-          still sitting — try to stand up and stretch
+          still sitting — stand or move to finish early
         </template>
       </div>
 
-      <button class="dismiss-btn" @click="emit('dismiss')">
+      <div v-if="guardLocked" class="dismiss-hint">
+        press <kbd>esc</kbd> to skip
+      </div>
+      <button v-else class="dismiss-btn" @click="emit('dismiss')">
         <SkipForward :size="14" />
         skip break (esc)
       </button>
@@ -228,6 +272,11 @@ watch([expired, poseStatus], async () => {
   color: var(--cyan);
 }
 
+.guard-badge.pending {
+  background: rgba(122, 162, 247, 0.1);
+  color: var(--accent);
+}
+
 .guard-badge.open {
   background: rgba(224, 175, 104, 0.12);
   color: var(--amber);
@@ -251,15 +300,15 @@ h1 {
   50% { opacity: 0; }
 }
 
-.expired-banner {
+.finish-banner {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   margin-top: 16px;
   padding: 8px 14px;
   border-radius: 8px;
-  background: rgba(224, 175, 104, 0.12);
-  color: var(--amber);
+  background: rgba(125, 207, 255, 0.1);
+  color: var(--cyan);
   font-size: 13px;
 }
 
@@ -340,6 +389,24 @@ h1 {
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+.dismiss-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dismiss-hint kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
 }
 
 .dismiss-btn {

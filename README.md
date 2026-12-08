@@ -1,17 +1,17 @@
 # Stretch Guard 🌿
 
-A desktop app that reminds you to stretch and move during long work sessions. Lives in your system tray, enforces breaks on a schedule, detects meetings so it won't interrupt you, and optionally uses your camera to check if you're actually stretching.
+A desktop app that reminds you to stretch and move during long work sessions. Lives in your system tray, enforces breaks on a schedule, detects meetings so it won't interrupt you, and can optionally use your camera to finish a break early when you stand up.
 
 ## Features
 
 - ⏱ **Configurable timer** — set work intervals (15 min – 3 hours) and break durations (5–30 min)
 - ⏸ **Pause / resume** — step away without losing your progress; the tray and the UI stay in sync
 - 📊 **Live tray countdown** — time until the next break, right in the tray menu
-- 🔒 **Enforced breaks** — while a break runs, keyboard/mouse input is blocked system-wide (macOS Accessibility permission) until time is up and, with the camera on, you're actually standing
+- 🔒 **Enforced breaks** — while a break runs, keyboard/mouse input is blocked system-wide (macOS Accessibility permission) until the break timer reaches zero. Escape is always available
 - 📞 **Meeting detection** — automatically pauses when Teams, Zoom, Slack, or other meeting apps are active
 - 🔄 **In-app updates** — a silent check after launch; when a new release is found, a banner offers download with live progress and restart-to-apply
 - 🖥 **System tray** — runs quietly in the background with quick-access menu
-- 📷 **Camera pose detection** — optional MediaPipe-powered sitting/standing/movement detection
+- 📷 **Camera pose detection (optional)** — MediaPipe-powered sitting/standing/movement detection; standing up finishes a break early, but can never keep you locked past the timer
 - 🧘 **Stretch suggestions** — randomized exercise prompts for each break
 
 ## Tech Stack
@@ -120,11 +120,16 @@ break still runs but is only enforced by the fullscreen always-on-top
 window; the overlay shows an amber badge that opens the right System
 Settings pane. Permission is picked up automatically — even mid-break.
 
-With the camera enabled, the countdown holding at zero is not enough to
-resume work: the break ends only when MediaPipe sees you **standing or
-moving** (or confirms detection is unavailable, so a broken camera can't
-trap you). A 5-minute backstop guarantees the break always ends even if
-the frontend is unresponsive.
+With the camera enabled, the guard is armed only after the camera has
+started or definitively failed. That way a macOS camera permission prompt
+never appears behind locked input. If the overlay never confirms, the
+break stays unenforced — failing open is always better than trapping
+someone. A watchdog releases the guard (and closes the break window) if
+the timer loop or webview gets stuck.
+
+With the camera enabled, standing or moving finishes the break early. It
+is a nudge, not a gate: when the countdown reaches zero the break always
+ends, whether or not the camera can see you.
 
 ## Camera Pose Detection
 
@@ -134,7 +139,12 @@ with CPU fallback):
 
 1. Detects if you're **sitting**, **standing**, or **moving**
 2. Shows a mirrored camera preview with live feedback
-3. Holds the break open until you actually get up (see *Enforced breaks*)
+3. Finishes the break early when you stand up or move — the timer still
+   ends it at zero
+
+Turning the camera on in Settings asks for macOS permission right there,
+in the normal window, with a short preview — so a first-time prompt
+doesn't have to arrive mid-break.
 
 The camera runs at ~2 FPS and is only on while a break is visible — closing
 or skipping the break releases the camera immediately. All processing is
