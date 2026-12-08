@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, watch } from "vue";
+import { ref, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { Timer, Play, Square, Camera, Video, Coffee, Pause, RefreshCw, Download, RotateCcw } from "@lucide/vue";
 import CountdownTimer from "../components/CountdownTimer.vue";
@@ -15,6 +15,14 @@ const nextBreakIn = ref(0);
 const meetingDetected = ref(false);
 const updater = useUpdater();
 
+// Camera preflight happens here, in the normal settings window, never
+// inside an enforced break. `cameraState` drives the status copy.
+const cameraState = ref("off"); // off | checking | ready | enabled | denied | unavailable
+const previewVideo = ref(null);
+const previewActive = ref(false);
+let previewStream = null;
+let previewTimer = null;
+
 onMounted(async () => {
   // Silent auto-update check — never interrupts, only surfaces a banner.
   updater.initialize();
@@ -27,12 +35,15 @@ onMounted(async () => {
     intervalMinutes.value = settings.interval_minutes;
     breakMinutes.value = settings.break_minutes;
     cameraEnabled.value = settings.camera_enabled;
+    cameraState.value = settings.camera_enabled ? "enabled" : "off";
     isRunning.value = status.is_running;
     isPaused.value = status.is_paused;
   } catch (e) {
     console.error("Failed to load state:", e);
   }
 });
+
+onUnmounted(stopPreview);
 
 // isRunning/isPaused are owned by the backend: the `timer-state-changed`
 // event fires on start/pause/resume/stop from anywhere (UI, tray menu),
@@ -49,6 +60,10 @@ useTauriEvent("timer-tick", (event) => {
 useTauriEvent("meeting-status", (event) => {
   meetingDetected.value = event.payload.in_meeting;
 });
+
+// A scheduled break hides the settings window; release any camera
+// preview immediately so the break overlay has the camera to itself.
+useTauriEvent("break-started", stopPreview);
 
 async function saveSettings() {
   await invoke("update_settings", {
@@ -77,6 +92,71 @@ async function stopTimer() {
 
 function triggerBreakNow() {
   invoke("trigger_break_now");
+}
+
+/// Requests the camera while the settings window is focused, shows a
+/// brief preview as confirmation, then releases it. This is the only
+/// place the macOS camera prompt is allowed to appear.
+async function preflightCamera() {
+  cameraState.value = "checking";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480 },
+    });
+    previewStream = stream;
+    previewActive.value = true;
+    cameraEnabled.value = true;
+    cameraState.value = "ready";
+
+    await nextTick();
+    if (previewVideo.value) {
+      previewVideo.value.srcObject = stream;
+      previewVideo.value.play().catch(() => {});
+    }
+
+    // Keep the preview just long enough to confirm the right camera,
+    // then release it — the camera is only on during breaks.
+    previewTimer = setTimeout(stopPreview, 3000);
+    return true;
+  } catch (e) {
+    stopPreview();
+    cameraEnabled.value = false;
+    cameraState.value = e?.name === "NotAllowedError" ? "denied" : "unavailable";
+    return false;
+  }
+}
+
+function stopPreview() {
+  if (previewTimer) {
+    clearTimeout(previewTimer);
+    previewTimer = null;
+  }
+  if (previewStream) {
+    previewStream.getTracks().forEach((track) => track.stop());
+    previewStream = null;
+  }
+  if (previewVideo.value) previewVideo.value.srcObject = null;
+  previewActive.value = false;
+}
+
+async function toggleCamera() {
+  if (isRunning.value) return;
+  if (cameraEnabled.value) {
+    stopPreview();
+    cameraEnabled.value = false;
+    cameraState.value = "off";
+    return;
+  }
+  await preflightCamera();
+}
+
+async function testCamera() {
+  if (isRunning.value) return;
+  await preflightCamera();
+}
+
+function openCameraSettings() {
+  invoke("open_camera_settings").catch((e) => console.error(e));
 }
 
 watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
@@ -134,17 +214,36 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
         class="field toggle-field"
         role="switch"
         :aria-checked="cameraEnabled"
-        :disabled="isRunning"
-        @click="cameraEnabled = !cameraEnabled"
+        :disabled="isRunning || cameraState === 'checking'"
+        @click="toggleCamera"
       >
         <div class="toggle-text">
           <span class="field-name"><Camera :size="13" /> camera_pose_detection</span>
-          <span class="field-hint">// checks you stand up during breaks</span>
+          <span class="field-hint">// optional — stand up to finish a break early</span>
         </div>
         <span class="switch" :class="{ on: cameraEnabled }">
           <span class="knob" />
         </span>
       </button>
+
+      <p v-if="cameraState === 'checking'" class="camera-note">
+        requesting camera access…
+      </p>
+      <p v-else-if="cameraState === 'denied'" class="camera-note error">
+        camera blocked —
+        <button class="link" @click="openCameraSettings">open system settings</button>
+      </p>
+      <p v-else-if="cameraState === 'unavailable'" class="camera-note error">
+        no usable camera found — pose detection is off
+      </p>
+      <div v-else-if="previewActive" class="camera-preview">
+        <video ref="previewVideo" autoplay playsinline muted />
+        <span>camera ready — preview only</span>
+      </div>
+      <p v-else-if="cameraEnabled && !isRunning" class="camera-note">
+        camera enabled ·
+        <button class="link" @click="testCamera">test</button>
+      </p>
     </section>
 
     <section class="card session" v-if="isRunning">
@@ -407,6 +506,49 @@ input[type="range"]:disabled {
 .switch.on .knob {
   transform: translateX(16px);
   background: var(--bg);
+}
+
+.camera-note {
+  margin: -8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.camera-note.error {
+  color: var(--amber);
+}
+
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.link:hover {
+  color: var(--cyan);
+}
+
+.camera-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: -8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.camera-preview video {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  transform: scaleX(-1);
+  background: var(--surface);
 }
 
 .session {
