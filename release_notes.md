@@ -1,17 +1,24 @@
-# Stretch Guard v0.1.0
+# Stretch Guard v0.1.1
 
-First public release. Stretch Guard is a desktop app that reminds you to stretch and move during long work sessions — it lives in your system tray, enforces breaks on a schedule, stays quiet during meetings, and can use your camera to check that you actually stood up.
+A safety-focused fix release. It removes a lockout that could happen when macOS asked for camera access during an enforced break, and turns the camera into an optional nudge instead of a gate.
 
 ## Highlights
 
-- **Scheduled, enforced breaks** — pick a work interval (15 min – 3 h) and a break length (5–30 min). When a break fires, a full-screen overlay takes over; on macOS input is blocked system-wide until the break is over, with Escape always available as the emergency exit.
-- **Meeting aware** — the timer automatically pauses while Teams, Zoom, Slack huddles, Discord, WebEx, FaceTime, or Skype are running, and the missed break fires as soon as the meeting ends.
-- **Optional camera verification** — MediaPipe Pose runs entirely on your machine (WASM, nothing leaves the device) and holds the break open until you're standing or moving. A built-in backstop guarantees the break always ends, even when the camera is broken or denied.
-- **Live tray control** — a countdown to the next break plus start/pause/resume and "take a break now" directly from the tray menu. Pause keeps your elapsed progress, and the tray and settings window can never disagree.
-- **In-app updates** — Stretch Guard quietly checks GitHub Releases shortly after launch and offers a one-click download with live progress and a restart step when a new version appears. Checks are silent when offline or when no release is available yet.
+- **No more camera-permission lockouts** — camera access is now requested in the settings window, with a short preview, when the feature is enabled. On a camera-enabled break the input guard is armed only after the camera has started or definitively failed. If the permission prompt is still open, input stays free.
+- **The camera is a nudge, not a gate** — standing or moving finishes a break early. The countdown always ends the break at zero, even if the camera is denied, unavailable, or can't see you.
+- **The guard can't outlive the break** — a watchdog releases input and closes the break window after the break duration plus a short grace period if the timer loop or webview stalls.
+- **No late arming** — camera acknowledgements and watchdogs are tagged to a per-break generation, so a late signal can't lock a break that has already ended.
+- **Honest break UI** — while input is locked, the overlay shows the Esc hint instead of a skip button that cannot be clicked.
 
-## Technical Notes
+## Upgrade notes
 
-- Built with Tauri v2 (Rust backend) and Vue 3; pose detection runs inside the webview via MediaPipe Tasks Vision.
-- Update artifacts are minisign-signed and published to GitHub Releases; the updater polls the `latest.json` manifest.
-- The release pipeline produces Apple Silicon and Intel macOS builds plus Windows (NSIS) and Linux (deb/rpm/AppImage) packages, all checksummed.
+- Camera pose detection remains optional and off by default.
+- If macOS has already denied camera access, re-enable it under **System Settings → Privacy & Security → Camera**. The app shows this path when the camera is blocked.
+- No settings or data migration is required.
+
+## Technical notes
+
+- The input guard is now armed through a handshake with the break window (`arm_break_guard`), tagged with a per-break generation.
+- The camera hold and its 5-minute backstop were removed; the break timer is the single source of truth for when a break ends.
+- A watchdog force-releases the `CGEventTap` and hides the overlay if a break overruns, even when the timer loop or webview is unresponsive.
+- Built with Tauri v2 and Vue 3. Update artifacts are minisign-signed and published to GitHub Releases; the updater polls the `latest.json` manifest.
