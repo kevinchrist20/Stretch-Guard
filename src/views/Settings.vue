@@ -10,6 +10,7 @@ const intervalMinutes = ref(60);
 const breakMinutes = ref(10);
 const cameraEnabled = ref(false);
 const careFocus = ref("movement");
+const eyeIntervalMinutes = ref(20);
 const isRunning = ref(false);
 const isPaused = ref(false);
 const nextBreakIn = ref(0);
@@ -45,6 +46,7 @@ onMounted(async () => {
     cameraEnabled.value = settings.camera_enabled;
     cameraState.value = settings.camera_enabled ? "enabled" : "off";
     careFocus.value = settings.care_focus ?? "movement";
+    eyeIntervalMinutes.value = settings.eye_interval_minutes ?? 20;
     isRunning.value = status.is_running;
     isPaused.value = status.is_paused;
     settingsLoaded = true;
@@ -82,6 +84,7 @@ async function saveSettings() {
       break_minutes: breakMinutes.value,
       camera_enabled: cameraEnabled.value,
       care_focus: careFocus.value,
+      eye_interval_minutes: eyeIntervalMinutes.value,
     },
   });
 }
@@ -170,13 +173,19 @@ function openCameraSettings() {
   invoke("open_camera_settings").catch((e) => console.error(e));
 }
 
+function previewEyeBreak() {
+  invoke("preview_eye_break").catch((e) =>
+    console.error("Failed to preview eye break:", e)
+  );
+}
+
 watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
   if (settingsLoaded && !isRunning.value) saveSettings();
 });
 
-// Care focus only affects break content, so it is safe to change while
-// a session is running.
-watch(careFocus, () => {
+// Care focus and the eye cadence only affect break content, so they are
+// safe to change while a session is running.
+watch([careFocus, eyeIntervalMinutes], () => {
   if (settingsLoaded) saveSettings();
 });
 </script>
@@ -283,7 +292,29 @@ watch(careFocus, () => {
         </button>
       </div>
 
-      <p class="focus-note">// sets the prompts you'll see during a break</p>
+      <div v-if="careFocus !== 'movement'" class="eye-interval">
+        <div class="field-head">
+          <span class="field-name">eye_break_every</span>
+          <span class="value">{{ eyeIntervalMinutes }}m</span>
+        </div>
+        <input
+          type="range"
+          v-model.number="eyeIntervalMinutes"
+          min="20"
+          max="60"
+          step="10"
+        />
+        <div class="eye-interval-actions">
+          <span class="field-hint">// 20-second card · never locks input</span>
+          <button class="link" @click="previewEyeBreak">preview</button>
+        </div>
+      </div>
+
+      <p class="focus-note">
+        {{ careFocus === "movement"
+          ? "// sets the prompts you'll see during a break"
+          : "// shapes break prompts and the eye cadence" }}
+      </p>
     </section>
 
     <section class="card session" v-if="isRunning">
@@ -641,6 +672,28 @@ input[type="range"]:disabled {
   margin: 10px 0 0;
   font-size: 11px;
   color: var(--muted);
+}
+
+.eye-interval {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.eye-interval .field-head {
+  margin-bottom: 8px;
+}
+
+.eye-interval-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.eye-interval-actions .field-hint {
+  margin-top: 0;
 }
 
 .session {
