@@ -86,6 +86,7 @@ impl TimerState {
         current.interval_minutes = settings.interval_minutes.clamp(15, 180);
         current.break_minutes = settings.break_minutes.clamp(5, 30);
         current.camera_enabled = settings.camera_enabled;
+        current.care_focus = settings.care_focus;
     }
 
     pub async fn status(&self) -> TimerStatus {
@@ -103,28 +104,6 @@ impl TimerState {
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
     }
-}
-
-const STRETCH_SUGGESTIONS: &[&str] = &[
-    "Stand up and do 10 neck rolls — 5 each direction",
-    "Walk to the kitchen and drink a glass of water 💧",
-    "Do 15 standing shoulder shrugs, hold at top for 3 seconds",
-    "Touch your toes, hold for 20 seconds, repeat 3 times",
-    "Do the 20-20-20 eye rule: look 20ft away for 20 seconds 👀",
-    "Take a short walk around your space or step outside 🚶",
-    "Do 10 standing torso twists, slow and controlled",
-    "Stretch your wrists: extend arm, pull fingers back, 15s each hand",
-    "Do 5 deep breaths: in for 4s, hold 4s, out for 6s 🧘",
-    "Stand and do 10 calf raises, hold at the top each time",
-];
-
-fn random_suggestion() -> String {
-    let idx = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .subsec_nanos() as usize
-        % STRETCH_SUGGESTIONS.len();
-    STRETCH_SUGGESTIONS[idx].to_string()
 }
 
 fn show_break_window(app: &AppHandle) {
@@ -192,7 +171,7 @@ async fn begin_break(app: &AppHandle, state: &Arc<TimerState>, break_secs: u64) 
         "break-started",
         BreakEvent {
             duration_secs: break_secs,
-            suggestion: random_suggestion(),
+            care_focus: settings.care_focus,
             camera_enabled: settings.camera_enabled,
             generation,
         },
@@ -492,4 +471,23 @@ pub async fn complete_break(app: AppHandle, state: Arc<TimerState>) {
 /// zero, matching an early dismissal.
 pub async fn dismiss_break(app: AppHandle, state: Arc<TimerState>) {
     complete_break(app, state).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{AppSettings, CareFocus};
+
+    #[tokio::test]
+    async fn update_settings_keeps_care_focus() {
+        let state = TimerState::new();
+        let settings = AppSettings {
+            care_focus: CareFocus::Eyes,
+            ..AppSettings::default()
+        };
+
+        state.update_settings(settings).await;
+
+        assert_eq!(state.settings().await.care_focus, CareFocus::Eyes);
+    }
 }
