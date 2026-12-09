@@ -16,6 +16,17 @@ impl Default for CareFocus {
     }
 }
 
+impl CareFocus {
+    /// True when the chosen focus includes the 20-20-20 eye cadence.
+    pub fn includes_eyes(self) -> bool {
+        matches!(self, Self::Eyes | Self::Both)
+    }
+}
+
+fn default_eye_interval_minutes() -> u32 {
+    20
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub interval_minutes: u32,
@@ -25,6 +36,10 @@ pub struct AppSettings {
     /// existing behavior is preserved until the user chooses.
     #[serde(default)]
     pub care_focus: CareFocus,
+    /// How often the ambient 20-20-20 card appears when the focus
+    /// includes eyes. The card itself is always 20 seconds.
+    #[serde(default = "default_eye_interval_minutes")]
+    pub eye_interval_minutes: u32,
 }
 
 impl Default for AppSettings {
@@ -34,6 +49,7 @@ impl Default for AppSettings {
             break_minutes: 10,
             camera_enabled: false,
             care_focus: CareFocus::default(),
+            eye_interval_minutes: default_eye_interval_minutes(),
         }
     }
 }
@@ -64,6 +80,17 @@ pub struct BreakEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimerTick {
     pub next_break_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EyeBreakEvent {
+    pub duration_secs: u64,
+    pub prompt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EyeTick {
+    pub remaining_secs: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,5 +129,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(settings.care_focus, CareFocus::Movement);
+        assert_eq!(settings.eye_interval_minutes, 20);
+    }
+
+    #[test]
+    fn eye_focus_includes_micro_breaks() {
+        assert!(!CareFocus::Movement.includes_eyes());
+        assert!(CareFocus::Eyes.includes_eyes());
+        assert!(CareFocus::Both.includes_eyes());
     }
 }

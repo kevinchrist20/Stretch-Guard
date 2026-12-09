@@ -23,6 +23,9 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         care_focus,
+        eye_interval_minutes: num("eye_interval_minutes")
+            .unwrap_or(20)
+            .clamp(20, 60),
     }
 }
 
@@ -33,5 +36,9 @@ pub fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), Stri
     store.set("break_minutes", serde_json::json!(settings.break_minutes));
     store.set("camera_enabled", serde_json::json!(settings.camera_enabled));
     store.set("care_focus", serde_json::json!(settings.care_focus));
+    store.set(
+        "eye_interval_minutes",
+        serde_json::json!(settings.eye_interval_minutes),
+    );
     store.save().map_err(|e| e.to_string())
 }

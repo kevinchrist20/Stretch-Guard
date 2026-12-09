@@ -65,6 +65,13 @@ impl TimerState {
         *self.phase.lock().await
     }
 
+    /// Seconds until the next stretch break, or None while on a break.
+    /// Used by the ambient eye timer to merge a due eye break into an
+    /// imminent stretch break instead of stacking two overlays.
+    pub async fn next_break_remaining_secs(&self) -> Option<u64> {
+        self.working_remaining().await
+    }
+
     async fn set_phase(&self, phase: Phase) {
         *self.phase.lock().await = phase;
     }
@@ -87,6 +94,7 @@ impl TimerState {
         current.break_minutes = settings.break_minutes.clamp(5, 30);
         current.camera_enabled = settings.camera_enabled;
         current.care_focus = settings.care_focus;
+        current.eye_interval_minutes = settings.eye_interval_minutes.clamp(20, 60);
     }
 
     pub async fn status(&self) -> TimerStatus {
@@ -165,6 +173,8 @@ async fn begin_break(app: &AppHandle, state: &Arc<TimerState>, break_secs: u64) 
             remaining_secs: break_secs,
         })
         .await;
+    // The ambient eye card must never stack with the full-screen break.
+    crate::eye_timer::dismiss_active(app);
 
     hide_main_window(app);
     app.emit(
@@ -371,6 +381,8 @@ pub async fn pause_timer(app: AppHandle, state: Arc<TimerState>) {
         return;
     }
     state.paused.store(true, Ordering::SeqCst);
+    // A paused session shouldn't leave an ambient eye card on screen.
+    crate::eye_timer::dismiss_active(&app);
 
     let status = state.status().await;
     app.emit("timer-state-changed", status).ok();
@@ -396,6 +408,7 @@ pub async fn resume_timer(app: AppHandle, state: Arc<TimerState>) {
 }
 
 pub async fn stop_timer(app: AppHandle, state: Arc<TimerState>) {
+    crate::eye_timer::dismiss_active(&app);
     if let Some(cancel_tx) = state.cancel_token.lock().await.take() {
         cancel_tx.send(true).ok();
     }
@@ -479,15 +492,18 @@ mod tests {
     use crate::models::{AppSettings, CareFocus};
 
     #[tokio::test]
-    async fn update_settings_keeps_care_focus() {
+    async fn update_settings_keeps_care_focus_and_clamps_eye_interval() {
         let state = TimerState::new();
         let settings = AppSettings {
             care_focus: CareFocus::Eyes,
+            eye_interval_minutes: 5,
             ..AppSettings::default()
         };
 
         state.update_settings(settings).await;
 
-        assert_eq!(state.settings().await.care_focus, CareFocus::Eyes);
+        let updated = state.settings().await;
+        assert_eq!(updated.care_focus, CareFocus::Eyes);
+        assert_eq!(updated.eye_interval_minutes, 20);
     }
 }

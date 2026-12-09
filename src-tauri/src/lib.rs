@@ -1,4 +1,5 @@
 mod commands;
+mod eye_timer;
 mod input_guard;
 mod models;
 mod system;
@@ -104,6 +105,17 @@ pub fn run() {
             let settings = utils::load_settings(app.handle());
             app.manage(Arc::new(timer::TimerState::with_settings(settings)));
 
+            // Ambient 20-20-20 card cadence. Independent of the stretch
+            // loop; it idles whenever the stretch timer is stopped.
+            let eye_state = app
+                .state::<Arc<timer::TimerState>>()
+                .inner()
+                .clone();
+            tauri::async_runtime::spawn(eye_timer::run(
+                app.handle().clone(),
+                eye_state,
+            ));
+
             setup_tray(app.handle())?;
 
             // Hide main window on startup — lives in the tray. The main
@@ -137,6 +149,8 @@ pub fn run() {
             commands::get_input_guard_status,
             commands::open_accessibility_settings,
             commands::open_camera_settings,
+            commands::dismiss_eye_break,
+            commands::preview_eye_break,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stretch Guard");
