@@ -8,11 +8,13 @@ const breakActive = ref(false);
 const timeRemaining = ref(0);
 const cameraEnabled = ref(false);
 const breakGeneration = ref(0);
+const careFocus = ref("movement");
 
 useTauriEvent("break-started", (event) => {
   timeRemaining.value = event.payload.duration_secs;
   cameraEnabled.value = event.payload.camera_enabled;
   breakGeneration.value = event.payload.generation;
+  careFocus.value = event.payload.care_focus ?? "movement";
   breakActive.value = true;
 });
 
@@ -38,6 +40,7 @@ function dismissBreak() {
     :time-remaining="timeRemaining"
     :camera-enabled="cameraEnabled"
     :break-generation="breakGeneration"
+    :care-focus="careFocus"
     @dismiss="dismissBreak"
   />
 </template>

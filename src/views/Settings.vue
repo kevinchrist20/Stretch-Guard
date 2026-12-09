@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { Timer, Play, Square, Camera, Video, Coffee, Pause, RefreshCw, Download, RotateCcw } from "@lucide/vue";
+import { Timer, Play, Square, Camera, Video, Coffee, Pause, RefreshCw, Download, RotateCcw, PersonStanding, Eye, Sparkles, Focus } from "@lucide/vue";
 import CountdownTimer from "../components/CountdownTimer.vue";
 import { useTauriEvent } from "../composables/useTauriEvent";
 import { useUpdater } from "../composables/useUpdater";
@@ -9,11 +9,19 @@ import { useUpdater } from "../composables/useUpdater";
 const intervalMinutes = ref(60);
 const breakMinutes = ref(10);
 const cameraEnabled = ref(false);
+const careFocus = ref("movement");
 const isRunning = ref(false);
 const isPaused = ref(false);
 const nextBreakIn = ref(0);
 const meetingDetected = ref(false);
 const updater = useUpdater();
+let settingsLoaded = false;
+
+const focusOptions = [
+  { value: "movement", label: "move more", hint: "posture", icon: PersonStanding },
+  { value: "eyes", label: "rest my eyes", hint: "20-20-20", icon: Eye },
+  { value: "both", label: "both", hint: "move + eyes", icon: Sparkles },
+];
 
 // Camera preflight happens here, in the normal settings window, never
 // inside an enforced break. `cameraState` drives the status copy.
@@ -36,8 +44,10 @@ onMounted(async () => {
     breakMinutes.value = settings.break_minutes;
     cameraEnabled.value = settings.camera_enabled;
     cameraState.value = settings.camera_enabled ? "enabled" : "off";
+    careFocus.value = settings.care_focus ?? "movement";
     isRunning.value = status.is_running;
     isPaused.value = status.is_paused;
+    settingsLoaded = true;
   } catch (e) {
     console.error("Failed to load state:", e);
   }
@@ -71,6 +81,7 @@ async function saveSettings() {
       interval_minutes: intervalMinutes.value,
       break_minutes: breakMinutes.value,
       camera_enabled: cameraEnabled.value,
+      care_focus: careFocus.value,
     },
   });
 }
@@ -160,7 +171,13 @@ function openCameraSettings() {
 }
 
 watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
-  if (!isRunning.value) saveSettings();
+  if (settingsLoaded && !isRunning.value) saveSettings();
+});
+
+// Care focus only affects break content, so it is safe to change while
+// a session is running.
+watch(careFocus, () => {
+  if (settingsLoaded) saveSettings();
 });
 </script>
 
@@ -244,6 +261,29 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
         camera enabled ·
         <button class="link" @click="testCamera">test</button>
       </p>
+    </section>
+
+    <section class="card">
+      <h2><Focus :size="14" /> care_focus</h2>
+
+      <div class="focus-options" role="radiogroup" aria-label="Care focus">
+        <button
+          v-for="option in focusOptions"
+          :key="option.value"
+          type="button"
+          role="radio"
+          :aria-checked="careFocus === option.value"
+          class="focus-option"
+          :class="{ active: careFocus === option.value }"
+          @click="careFocus = option.value"
+        >
+          <component :is="option.icon" :size="18" />
+          <strong>{{ option.label }}</strong>
+          <span>{{ option.hint }}</span>
+        </button>
+      </div>
+
+      <p class="focus-note">// sets the prompts you'll see during a break</p>
     </section>
 
     <section class="card session" v-if="isRunning">
@@ -549,6 +589,58 @@ input[type="range"]:disabled {
   border: 1px solid var(--border);
   transform: scaleX(-1);
   background: var(--surface);
+}
+
+.focus-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.focus-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.focus-option:hover {
+  border-color: var(--accent);
+}
+
+.focus-option strong {
+  font-size: 11px;
+  color: var(--text);
+}
+
+.focus-option span {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.focus-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.focus-option.active strong,
+.focus-option.active span {
+  color: var(--accent);
+}
+
+.focus-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .session {
