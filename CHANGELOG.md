@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Care focus setting (`movement`, `eyes`, or `both`) with a three-option selector in Settings. The full-screen break now picks a matching prompt: posture and movement, eye rest (20-20-20, distance focus, palming, slow blinks), or a mix. Existing installs default to `movement`, preserving the previous prompts.
+- The break overlay headline and guidance adapt to the chosen focus, and eye-focused breaks explicitly allow staying seated.
+- Ambient eye micro-breaks when the focus includes eyes: a compact always-on-top card shows a 20-second 20-20-20 prompt every 20–60 minutes. It never locks input, never uses the camera, and auto-dismisses; **later** defers the next card by a full interval.
+- Eye break interval control (20–60 minutes) and a preview action in Settings.
+
+### Changed
+
+- The eye cadence resets on pause, stop, stretch breaks, and meetings. A due eye card is skipped when a stretch break is within two minutes, so the two overlays never stack.
+
 ## [0.1.1] - 2026-12-08
 
 ### Fixed

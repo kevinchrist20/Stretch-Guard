@@ -1,0 +1,8 @@
+{
+  "identifier": "eye",
+  "description": "Minimal capability for the ambient eye card window",
+  "windows": ["eye"],
+  "permissions": [
+    "core:default"
+  ]
+}
