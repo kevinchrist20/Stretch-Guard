@@ -149,7 +149,10 @@ pub fn dismiss_eye_break(app: AppHandle) -> Result<(), String> {
 /// Shows the eye card once from Settings, even while the timer is
 /// stopped, so the user can see what the 20-second cue looks like.
 #[tauri::command]
-pub fn preview_eye_break(app: AppHandle) -> Result<(), String> {
-    eye_timer::preview(app);
+pub fn preview_eye_break(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<timer::TimerState>>,
+) -> Result<(), String> {
+    eye_timer::preview(app, Arc::clone(&state));
     Ok(())
 }

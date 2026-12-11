@@ -27,6 +27,10 @@ fn default_eye_interval_minutes() -> u32 {
     20
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub interval_minutes: u32,
@@ -40,6 +44,15 @@ pub struct AppSettings {
     /// includes eyes. The card itself is always 20 seconds.
     #[serde(default = "default_eye_interval_minutes")]
     pub eye_interval_minutes: u32,
+    /// Allows eye-focused big breaks without the frequent ambient card.
+    #[serde(default = "default_true")]
+    pub eye_micro_breaks: bool,
+    /// Optional soft chime when the ambient card appears.
+    #[serde(default)]
+    pub eye_sound: bool,
+    /// False only for a genuinely fresh store
+    #[serde(default)]
+    pub onboarded: bool,
 }
 
 impl Default for AppSettings {
@@ -50,6 +63,9 @@ impl Default for AppSettings {
             camera_enabled: false,
             care_focus: CareFocus::default(),
             eye_interval_minutes: default_eye_interval_minutes(),
+            eye_micro_breaks: true,
+            eye_sound: false,
+            onboarded: false,
         }
     }
 }
@@ -86,6 +102,8 @@ pub struct TimerTick {
 pub struct EyeBreakEvent {
     pub duration_secs: u64,
     pub prompt: String,
+    /// Whether the user opted into the soft chime.
+    pub sound: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +148,9 @@ mod tests {
         .unwrap();
         assert_eq!(settings.care_focus, CareFocus::Movement);
         assert_eq!(settings.eye_interval_minutes, 20);
+        assert!(settings.eye_micro_breaks);
+        assert!(!settings.eye_sound);
+        assert!(!settings.onboarded);
     }
 
     #[test]

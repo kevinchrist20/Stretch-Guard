@@ -95,6 +95,9 @@ impl TimerState {
         current.camera_enabled = settings.camera_enabled;
         current.care_focus = settings.care_focus;
         current.eye_interval_minutes = settings.eye_interval_minutes.clamp(20, 60);
+        current.eye_micro_breaks = settings.eye_micro_breaks;
+        current.eye_sound = settings.eye_sound;
+        current.onboarded = settings.onboarded;
     }
 
     pub async fn status(&self) -> TimerStatus {

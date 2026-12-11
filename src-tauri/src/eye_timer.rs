@@ -98,8 +98,13 @@ fn hide_eye_window(app: &AppHandle) {
 
 /// Runs one 20-second card. `timer` is Some for the scheduled cadence
 /// (so a stretch break or pause can cancel it) and None for a Settings
-/// preview.
-async fn run_card(app: &AppHandle, prompt: &str, timer: Option<&Arc<TimerState>>) {
+/// preview. `sound` mirrors the user's optional chime setting.
+async fn run_card(
+    app: &AppHandle,
+    prompt: &str,
+    timer: Option<&Arc<TimerState>>,
+    sound: bool,
+) {
     let epoch = DISMISS_EPOCH.load(Ordering::SeqCst);
     if CARD_ACTIVE.swap(true, Ordering::SeqCst) {
         return;
@@ -127,6 +132,7 @@ async fn run_card(app: &AppHandle, prompt: &str, timer: Option<&Arc<TimerState>>
         EyeBreakEvent {
             duration_secs: EYE_BREAK_SECS,
             prompt: prompt.to_string(),
+            sound,
         },
     )
     .ok();
@@ -179,9 +185,10 @@ pub fn dismiss_active(app: &AppHandle) {
 }
 
 /// Preview the card from Settings, even while the timer is stopped.
-pub fn preview(app: AppHandle) {
+pub fn preview(app: AppHandle, state: Arc<TimerState>) {
     tauri::async_runtime::spawn(async move {
-        run_card(&app, random_prompt(), None).await;
+        let sound = state.settings().await.eye_sound;
+        run_card(&app, random_prompt(), None, sound).await;
     });
 }
 
@@ -203,7 +210,7 @@ pub async fn run(app: AppHandle, state: Arc<TimerState>) {
         }
 
         let settings = state.settings().await;
-        if !settings.care_focus.includes_eyes() {
+        if !settings.care_focus.includes_eyes() || !settings.eye_micro_breaks {
             elapsed_secs = 0;
             continue;
         }
@@ -237,6 +244,6 @@ pub async fn run(app: AppHandle, state: Arc<TimerState>) {
         }
 
         let prompt = random_prompt();
-        run_card(&app, prompt, Some(&state)).await;
+        run_card(&app, prompt, Some(&state), settings.eye_sound).await;
     }
 }
