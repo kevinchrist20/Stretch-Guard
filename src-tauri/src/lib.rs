@@ -1,4 +1,5 @@
 mod commands;
+mod eye_timer;
 mod input_guard;
 mod models;
 mod system;
@@ -41,7 +42,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 .clone(),
         )
         .icon_as_template(true)
-        .tooltip("Stretch Guard — protecting your posture")
+        .tooltip("Stretch Guard — protecting your posture & eyes")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| {
@@ -102,16 +103,35 @@ pub fn run() {
 
             // Load persisted settings before anything can query the state.
             let settings = utils::load_settings(app.handle());
+            let needs_onboarding = !settings.onboarded;
             app.manage(Arc::new(timer::TimerState::with_settings(settings)));
+
+            // Ambient 20-20-20 card cadence. Independent of the stretch
+            // loop; it idles whenever the stretch timer is stopped.
+            let eye_state = app
+                .state::<Arc<timer::TimerState>>()
+                .inner()
+                .clone();
+            tauri::async_runtime::spawn(eye_timer::run(
+                app.handle().clone(),
+                eye_state,
+            ));
 
             setup_tray(app.handle())?;
 
-            // Hide main window on startup — lives in the tray. The main
-            // window config already sets `visible: false`, so this only
-            // matters on macOS (no Dock/cmd-tab entry for accessory apps).
-            #[cfg(target_os = "macos")]
-            if let Some(window) = app.get_webview_window("main") {
-                window.hide().ok();
+            // First run gets the care-focus question; everyone else keeps
+            // the tray-first behavior. The main window config already
+            // starts hidden, so this only shows it for a fresh install.
+            if needs_onboarding {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.show().ok();
+                    window.set_focus().ok();
+                }
+            } else {
+                #[cfg(target_os = "macos")]
+                if let Some(window) = app.get_webview_window("main") {
+                    window.hide().ok();
+                }
             }
 
             Ok(())
@@ -137,6 +157,8 @@ pub fn run() {
             commands::get_input_guard_status,
             commands::open_accessibility_settings,
             commands::open_camera_settings,
+            commands::dismiss_eye_break,
+            commands::preview_eye_break,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stretch Guard");

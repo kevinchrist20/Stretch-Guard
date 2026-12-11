@@ -12,7 +12,9 @@ A desktop app that reminds you to stretch and move during long work sessions. Li
 - 🔄 **In-app updates** — a silent check after launch; when a new release is found, a banner offers download with live progress and restart-to-apply
 - 🖥 **System tray** — runs quietly in the background with quick-access menu
 - 📷 **Camera pose detection (optional)** — MediaPipe-powered sitting/standing/movement detection; standing up finishes a break early, but can never keep you locked past the timer
-- 🧘 **Stretch suggestions** — randomized exercise prompts for each break
+- 🎯 **Care focus** — choose movement, eye rest, or both; the break prompt adapts
+- 👁 **Eye micro-breaks** — a quiet 20-second 20-20-20 card every 20–60 min, with an optional soft chime; never locks input or uses the camera
+- 🧘 **Stretch suggestions** — randomized, care-focus-aware prompts for each break
 
 ## Tech Stack
 
@@ -46,14 +48,16 @@ pnpm tauri build
 ```
 stretch-guard/
 ├── src/                        # Vue frontend
-│   ├── App.vue                 # Root — routes by window (settings vs break)
+│   ├── App.vue                 # Root — routes by window (settings / break / eye)
 │   ├── composables/
 │   │   ├── useTauriEvent.js    # Lifecycle-safe event subscriptions
 │   │   └── usePoseDetection.js # Webview pose detection (MediaPipe WASM)
 │   ├── views/
 │   │   ├── Settings.vue        # Timer config & status (main window)
+│   │   ├── Onboarding.vue      # First-run care-focus question
 │   │   ├── BreakWindow.vue     # Break lifecycle (fullscreen break window)
-│   │   └── BreakOverlay.vue    # Full-screen break prompt + camera preview
+│   │   ├── BreakOverlay.vue    # Full-screen break prompt + camera preview
+│   │   └── EyeBreakWindow.vue  # Ambient 20-20-20 card (eye window)
 │   └── components/
 │       └── CountdownTimer.vue  # Reusable countdown display
 ├── src-tauri/                  # Rust backend
@@ -62,6 +66,7 @@ stretch-guard/
 │   │   ├── lib.rs              # Tauri setup & tray wiring
 │   │   ├── commands.rs         # IPC command handlers
 │   │   ├── timer.rs            # Timer state machine & break logic
+│   │   ├── eye_timer.rs        # Ambient 20-20-20 cadence
 │   │   ├── tray.rs             # Live tray menu items (countdown, pause)
 │   │   ├── input_guard.rs      # macOS CGEventTap input blocking
 │   │   ├── system.rs           # Meeting detection & screen lock
@@ -83,6 +88,24 @@ All settings are adjustable from the UI and persist across restarts. The app sta
 | Work interval | 15–180 min | 60 min |
 | Break duration | 5–30 min | 10 min |
 | Camera detection | on/off | off |
+| Care focus | movement / eyes / both | movement |
+| Eye break interval | 20–60 min | 20 min |
+| 20-20-20 card | on/off | on |
+| Soft chime | on/off | off |
+
+## Care Focus
+
+Choose what a break is for:
+
+- **move more** — posture and circulation prompts.
+- **rest my eyes** — 20-20-20, distance focus, palming, and slow-blink prompts. You can stay seated.
+- **both** — a mix of movement and eye-rest prompts.
+
+The choice persists across restarts and drives the prompt shown in the full-screen break. The camera remains optional and independent — the eye prompts never require it.
+
+On first launch, Stretch Guard opens once and asks what you want to protect. Existing installs skip the question and keep their current settings.
+
+When the focus includes eyes, Stretch Guard also shows a quiet 20-second card every 20–60 minutes (the 20-20-20 rule). The card can be turned off independently if you want eye-focused big breaks without the frequent cue. It appears in the top-right, never locks input, never uses the camera, and dismisses itself. **later** defers the next one by a full interval; an optional soft chime is off by default. The preview button in Settings shows what it looks like. A stretch break counts as an eye break; if one is due within two minutes, the ambient card is skipped rather than stacked.
 
 ## Meeting Detection
 

@@ -1,19 +1,33 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { Timer, Play, Square, Camera, Video, Coffee, Pause, RefreshCw, Download, RotateCcw } from "@lucide/vue";
+import { Timer, Play, Square, Camera, Video, Coffee, Pause, RefreshCw, Download, RotateCcw, PersonStanding, Eye, Sparkles, Focus } from "@lucide/vue";
 import CountdownTimer from "../components/CountdownTimer.vue";
+import Onboarding from "./Onboarding.vue";
 import { useTauriEvent } from "../composables/useTauriEvent";
 import { useUpdater } from "../composables/useUpdater";
 
 const intervalMinutes = ref(60);
 const breakMinutes = ref(10);
 const cameraEnabled = ref(false);
+const careFocus = ref("movement");
+const eyeIntervalMinutes = ref(20);
+const eyeMicroBreaks = ref(true);
+const eyeSound = ref(false);
+const onboarded = ref(true);
+const loaded = ref(false);
 const isRunning = ref(false);
 const isPaused = ref(false);
 const nextBreakIn = ref(0);
 const meetingDetected = ref(false);
 const updater = useUpdater();
+let settingsLoaded = false;
+
+const focusOptions = [
+  { value: "movement", label: "move more", hint: "posture", icon: PersonStanding },
+  { value: "eyes", label: "rest my eyes", hint: "20-20-20", icon: Eye },
+  { value: "both", label: "both", hint: "move + eyes", icon: Sparkles },
+];
 
 // Camera preflight happens here, in the normal settings window, never
 // inside an enforced break. `cameraState` drives the status copy.
@@ -36,10 +50,18 @@ onMounted(async () => {
     breakMinutes.value = settings.break_minutes;
     cameraEnabled.value = settings.camera_enabled;
     cameraState.value = settings.camera_enabled ? "enabled" : "off";
+    careFocus.value = settings.care_focus ?? "movement";
+    eyeIntervalMinutes.value = settings.eye_interval_minutes ?? 20;
+    eyeMicroBreaks.value = settings.eye_micro_breaks ?? true;
+    eyeSound.value = settings.eye_sound ?? false;
+    onboarded.value = settings.onboarded ?? true;
     isRunning.value = status.is_running;
     isPaused.value = status.is_paused;
+    settingsLoaded = true;
   } catch (e) {
     console.error("Failed to load state:", e);
+  } finally {
+    loaded.value = true;
   }
 });
 
@@ -71,6 +93,11 @@ async function saveSettings() {
       interval_minutes: intervalMinutes.value,
       break_minutes: breakMinutes.value,
       camera_enabled: cameraEnabled.value,
+      care_focus: careFocus.value,
+      eye_interval_minutes: eyeIntervalMinutes.value,
+      eye_micro_breaks: eyeMicroBreaks.value,
+      eye_sound: eyeSound.value,
+      onboarded: onboarded.value,
     },
   });
 }
@@ -159,13 +186,40 @@ function openCameraSettings() {
   invoke("open_camera_settings").catch((e) => console.error(e));
 }
 
+async function previewEyeBreak() {
+  try {
+    await saveSettings();
+    await invoke("preview_eye_break");
+  } catch (e) {
+    console.error("Failed to preview eye break:", e);
+  }
+}
+
+async function finishOnboarding(focus) {
+  careFocus.value = focus;
+  onboarded.value = true;
+  try {
+    await saveSettings();
+  } catch (e) {
+    console.error("Failed to save onboarding choice:", e);
+  }
+}
+
 watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
-  if (!isRunning.value) saveSettings();
+  if (settingsLoaded && !isRunning.value) saveSettings();
+});
+
+// Care focus and the eye settings only affect break content, so they
+// are safe to change while a session is running.
+watch([careFocus, eyeIntervalMinutes, eyeMicroBreaks, eyeSound], () => {
+  if (settingsLoaded) saveSettings();
 });
 </script>
 
 <template>
-  <div class="settings">
+  <div v-if="!loaded" class="boot" />
+  <Onboarding v-else-if="!onboarded" @choose="finishOnboarding" />
+  <div v-else class="settings">
     <header class="titlebar">
       <div class="logo">
         <img src="../assets/icon.svg" alt="Stretch Guard" width="24" />
@@ -246,6 +300,82 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
       </p>
     </section>
 
+    <section class="card">
+      <h2><Focus :size="14" /> care_focus</h2>
+
+      <div class="focus-options" role="radiogroup" aria-label="Care focus">
+        <button
+          v-for="option in focusOptions"
+          :key="option.value"
+          type="button"
+          role="radio"
+          :aria-checked="careFocus === option.value"
+          class="focus-option"
+          :class="{ active: careFocus === option.value }"
+          @click="careFocus = option.value"
+        >
+          <component :is="option.icon" :size="18" />
+          <strong>{{ option.label }}</strong>
+          <span>{{ option.hint }}</span>
+        </button>
+      </div>
+
+      <div v-if="careFocus !== 'movement'" class="eye-interval">
+        <button
+          class="eye-toggle-row"
+          role="switch"
+          :aria-checked="eyeMicroBreaks"
+          @click="eyeMicroBreaks = !eyeMicroBreaks"
+        >
+          <span class="field-name">20-20-20 card</span>
+          <span class="switch" :class="{ on: eyeMicroBreaks }">
+            <span class="knob" />
+          </span>
+        </button>
+
+        <template v-if="eyeMicroBreaks">
+          <div class="field-head">
+            <span class="field-name">eye_break_every</span>
+            <span class="value">{{ eyeIntervalMinutes }}m</span>
+          </div>
+          <input
+            type="range"
+            v-model.number="eyeIntervalMinutes"
+            min="20"
+            max="60"
+            step="10"
+          />
+
+          <button
+            class="eye-toggle-row sound-row"
+            role="switch"
+            :aria-checked="eyeSound"
+            @click="eyeSound = !eyeSound"
+          >
+            <span class="field-name">soft chime</span>
+            <span class="switch" :class="{ on: eyeSound }">
+              <span class="knob" />
+            </span>
+          </button>
+
+          <div class="eye-interval-actions">
+            <span class="field-hint">// 20-second card · no camera · no lock</span>
+            <button class="link" @click="previewEyeBreak">preview</button>
+          </div>
+        </template>
+
+        <p v-else class="focus-note">
+          // big breaks still include eye-rest prompts
+        </p>
+      </div>
+
+      <p class="focus-note">
+        {{ careFocus === "movement"
+          ? "// sets the prompts you'll see during a break"
+          : "// shapes break prompts and the eye cadence" }}
+      </p>
+    </section>
+
     <section class="card session" v-if="isRunning">
       <h2 :class="{ paused: isPaused }">
         <span class="pulse-dot" :class="{ paused: isPaused }" />
@@ -323,6 +453,11 @@ watch([intervalMinutes, breakMinutes, cameraEnabled], () => {
 </template>
 
 <style scoped>
+.boot {
+  height: 100vh;
+  background: var(--bg);
+}
+
 .settings {
   height: 100vh;
   overflow-y: auto;
@@ -549,6 +684,98 @@ input[type="range"]:disabled {
   border: 1px solid var(--border);
   transform: scaleX(-1);
   background: var(--surface);
+}
+
+.focus-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.focus-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.focus-option:hover {
+  border-color: var(--accent);
+}
+
+.focus-option strong {
+  font-size: 11px;
+  color: var(--text);
+}
+
+.focus-option span {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.focus-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.focus-option.active strong,
+.focus-option.active span {
+  color: var(--accent);
+}
+
+.focus-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.eye-interval {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.eye-toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sound-row {
+  margin-top: 12px;
+}
+
+.eye-interval .field-head {
+  margin-top: 12px;
+  margin-bottom: 8px;
+}
+
+.eye-interval-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.eye-interval-actions .field-hint {
+  margin-top: 0;
 }
 
 .session {

@@ -65,6 +65,13 @@ impl TimerState {
         *self.phase.lock().await
     }
 
+    /// Seconds until the next stretch break, or None while on a break.
+    /// Used by the ambient eye timer to merge a due eye break into an
+    /// imminent stretch break instead of stacking two overlays.
+    pub async fn next_break_remaining_secs(&self) -> Option<u64> {
+        self.working_remaining().await
+    }
+
     async fn set_phase(&self, phase: Phase) {
         *self.phase.lock().await = phase;
     }
@@ -86,6 +93,11 @@ impl TimerState {
         current.interval_minutes = settings.interval_minutes.clamp(15, 180);
         current.break_minutes = settings.break_minutes.clamp(5, 30);
         current.camera_enabled = settings.camera_enabled;
+        current.care_focus = settings.care_focus;
+        current.eye_interval_minutes = settings.eye_interval_minutes.clamp(20, 60);
+        current.eye_micro_breaks = settings.eye_micro_breaks;
+        current.eye_sound = settings.eye_sound;
+        current.onboarded = settings.onboarded;
     }
 
     pub async fn status(&self) -> TimerStatus {
@@ -103,28 +115,6 @@ impl TimerState {
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
     }
-}
-
-const STRETCH_SUGGESTIONS: &[&str] = &[
-    "Stand up and do 10 neck rolls — 5 each direction",
-    "Walk to the kitchen and drink a glass of water 💧",
-    "Do 15 standing shoulder shrugs, hold at top for 3 seconds",
-    "Touch your toes, hold for 20 seconds, repeat 3 times",
-    "Do the 20-20-20 eye rule: look 20ft away for 20 seconds 👀",
-    "Take a short walk around your space or step outside 🚶",
-    "Do 10 standing torso twists, slow and controlled",
-    "Stretch your wrists: extend arm, pull fingers back, 15s each hand",
-    "Do 5 deep breaths: in for 4s, hold 4s, out for 6s 🧘",
-    "Stand and do 10 calf raises, hold at the top each time",
-];
-
-fn random_suggestion() -> String {
-    let idx = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .subsec_nanos() as usize
-        % STRETCH_SUGGESTIONS.len();
-    STRETCH_SUGGESTIONS[idx].to_string()
 }
 
 fn show_break_window(app: &AppHandle) {
@@ -186,13 +176,15 @@ async fn begin_break(app: &AppHandle, state: &Arc<TimerState>, break_secs: u64) 
             remaining_secs: break_secs,
         })
         .await;
+    // The ambient eye card must never stack with the full-screen break.
+    crate::eye_timer::dismiss_active(app);
 
     hide_main_window(app);
     app.emit(
         "break-started",
         BreakEvent {
             duration_secs: break_secs,
-            suggestion: random_suggestion(),
+            care_focus: settings.care_focus,
             camera_enabled: settings.camera_enabled,
             generation,
         },
@@ -392,6 +384,8 @@ pub async fn pause_timer(app: AppHandle, state: Arc<TimerState>) {
         return;
     }
     state.paused.store(true, Ordering::SeqCst);
+    // A paused session shouldn't leave an ambient eye card on screen.
+    crate::eye_timer::dismiss_active(&app);
 
     let status = state.status().await;
     app.emit("timer-state-changed", status).ok();
@@ -417,6 +411,7 @@ pub async fn resume_timer(app: AppHandle, state: Arc<TimerState>) {
 }
 
 pub async fn stop_timer(app: AppHandle, state: Arc<TimerState>) {
+    crate::eye_timer::dismiss_active(&app);
     if let Some(cancel_tx) = state.cancel_token.lock().await.take() {
         cancel_tx.send(true).ok();
     }
@@ -492,4 +487,26 @@ pub async fn complete_break(app: AppHandle, state: Arc<TimerState>) {
 /// zero, matching an early dismissal.
 pub async fn dismiss_break(app: AppHandle, state: Arc<TimerState>) {
     complete_break(app, state).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{AppSettings, CareFocus};
+
+    #[tokio::test]
+    async fn update_settings_keeps_care_focus_and_clamps_eye_interval() {
+        let state = TimerState::new();
+        let settings = AppSettings {
+            care_focus: CareFocus::Eyes,
+            eye_interval_minutes: 5,
+            ..AppSettings::default()
+        };
+
+        state.update_settings(settings).await;
+
+        let updated = state.settings().await;
+        assert_eq!(updated.care_focus, CareFocus::Eyes);
+        assert_eq!(updated.eye_interval_minutes, 20);
+    }
 }

@@ -6,7 +6,6 @@ import {
   RotateCw,
   PersonStanding,
   Footprints,
-  Eye,
   Dumbbell,
   Rotate3d,
   LoaderCircle,
@@ -18,6 +17,11 @@ import {
   SkipForward,
   Lock,
   LockOpen,
+  Glasses,
+  Focus,
+  Hand,
+  Waves,
+  Wind,
 } from "@lucide/vue";
 import { usePoseDetection } from "../composables/usePoseDetection";
 import { useTauriEvent } from "../composables/useTauriEvent";
@@ -26,22 +30,109 @@ const props = defineProps({
   timeRemaining: { type: Number, required: true },
   cameraEnabled: { type: Boolean, default: false },
   breakGeneration: { type: Number, default: 0 },
+  careFocus: { type: String, default: "movement" },
 });
 
 const emit = defineEmits(["dismiss"]);
 
 const { poseStatus, cameraOn, videoRef } = usePoseDetection(props.cameraEnabled);
 
+// Suggestions are tagged with the care focus they serve.
 const stretches = [
-  { icon: RotateCw, name: "neck rolls", desc: "Slowly roll your head in circles, 5 each direction" },
-  { icon: PersonStanding, name: "standing stretch", desc: "Reach for the ceiling, then touch your toes" },
-  { icon: Footprints, name: "walk around", desc: "Take a short walk — refill your water" },
-  { icon: Eye, name: "eye rest", desc: "Look at something 20ft away for 20 seconds" },
-  { icon: Dumbbell, name: "shoulder shrugs", desc: "Raise shoulders to ears, hold 5s, release. Repeat 10x" },
-  { icon: Rotate3d, name: "seated twist", desc: "Sit tall, twist torso left then right, hold each 15s" },
+  {
+    icon: RotateCw,
+    name: "neck rolls",
+    desc: "Slowly roll your head in circles, 5 each direction",
+    focus: ["movement", "both"],
+  },
+  {
+    icon: PersonStanding,
+    name: "standing stretch",
+    desc: "Reach for the ceiling, then touch your toes",
+    focus: ["movement", "both"],
+  },
+  {
+    icon: Footprints,
+    name: "walk around",
+    desc: "Take a short walk — refill your water",
+    focus: ["movement", "both"],
+  },
+  {
+    icon: Dumbbell,
+    name: "shoulder shrugs",
+    desc: "Raise shoulders to ears, hold 5s, release. Repeat 10x",
+    focus: ["movement", "both"],
+  },
+  {
+    icon: Rotate3d,
+    name: "seated twist",
+    desc: "Sit tall, twist torso left then right, hold each 15s",
+    focus: ["movement", "both"],
+  },
+  {
+    icon: Glasses,
+    name: "20-20-20 eye rest",
+    desc: "Look at something 20ft away for 20 seconds",
+    focus: ["movement", "eyes", "both"],
+  },
+  {
+    icon: Focus,
+    name: "distance focus",
+    desc: "Find the furthest thing you can see and hold it for 20s",
+    focus: ["eyes", "both"],
+  },
+  {
+    icon: Hand,
+    name: "palming",
+    desc: "Cover closed eyes with warm palms and breathe for 20s",
+    focus: ["eyes", "both"],
+  },
+  {
+    icon: Waves,
+    name: "slow blinks",
+    desc: "Blink slowly and fully 10 times — let your eyes relax",
+    focus: ["eyes", "both"],
+  },
+  {
+    icon: ScanEye,
+    name: "screen reset",
+    desc: "Look away from every screen and let your eyes unfocus for 20s",
+    focus: ["eyes", "both"],
+  },
+  {
+    icon: Wind,
+    name: "breathe & soften",
+    desc: "Close your eyes, take 5 slow breaths, and relax your face",
+    focus: ["movement", "eyes", "both"],
+  },
 ];
 
-const currentStretch = stretches[Math.floor(Math.random() * stretches.length)];
+function pickSuggestion(focus) {
+  const matching = stretches.filter((item) => item.focus.includes(focus));
+  const pool = matching.length > 0 ? matching : stretches;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const currentStretch = pickSuggestion(props.careFocus);
+
+const headline = computed(() => {
+  if (props.careFocus === "eyes") return "time to rest your eyes";
+  if (props.careFocus === "both") return "time to reset";
+  return "time to stretch";
+});
+
+// Eye-focused breaks shouldn't nudge the user to stand. The camera can
+// still be enabled, but for eyes the break is complete without it.
+const sittingHint = computed(() =>
+  props.careFocus === "eyes"
+    ? "still sitting — the break ends on its own"
+    : "still sitting — stand or move to finish early"
+);
+const unknownHint = computed(() =>
+  props.careFocus === "eyes"
+    ? "no one detected — the break ends on its own"
+    : "no one detected — step into frame to finish early"
+);
 
 const poseOk = computed(
   () => poseStatus.value === "standing" || poseStatus.value === "moving"
@@ -157,7 +248,7 @@ function openPermissionSettings() {
         <span v-else>unenforced — grant accessibility</span>
       </div>
 
-      <h1>time to stretch<span class="cursor">_</span></h1>
+      <h1>{{ headline }}<span class="cursor">_</span></h1>
       <CountdownTimer :seconds="timeRemaining" label="break ends in" large />
 
       <div v-if="finishing" class="finish-banner">
@@ -174,6 +265,10 @@ function openPermissionSettings() {
           <p>{{ currentStretch.desc }}</p>
         </div>
       </div>
+
+      <p v-if="careFocus === 'eyes'" class="focus-hint">
+        you can stay seated — this one is for your eyes
+      </p>
 
       <video
         v-show="cameraOn"
@@ -202,7 +297,7 @@ function openPermissionSettings() {
           camera blocked — the break still ends on time
         </template>
         <template v-else-if="poseStatus === 'unknown'">
-          no one detected — step into frame to finish early
+          {{ unknownHint }}
         </template>
         <template v-else-if="poseStatus === 'standing'">
           great — you're standing!
@@ -211,7 +306,7 @@ function openPermissionSettings() {
           nice — you're moving!
         </template>
         <template v-else>
-          still sitting — stand or move to finish early
+          {{ sittingHint }}
         </template>
       </div>
 
@@ -346,6 +441,12 @@ h1 {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.focus-hint {
+  margin: -10px 0 18px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .pose-video {
