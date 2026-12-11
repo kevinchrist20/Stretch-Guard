@@ -13,7 +13,7 @@ A desktop app that reminds you to stretch and move during long work sessions. Li
 - 🖥 **System tray** — runs quietly in the background with quick-access menu
 - 📷 **Camera pose detection (optional)** — MediaPipe-powered sitting/standing/movement detection; standing up finishes a break early, but can never keep you locked past the timer
 - 🎯 **Care focus** — choose movement, eye rest, or both; the break prompt adapts
-- 👁 **Eye micro-breaks** — a quiet 20-second 20-20-20 card every 20–60 min; never locks input or uses the camera
+- 👁 **Eye micro-breaks** — a quiet 20-second 20-20-20 card every 20–60 min, with an optional soft chime; never locks input or uses the camera
 - 🧘 **Stretch suggestions** — randomized, care-focus-aware prompts for each break
 
 ## Tech Stack
@@ -54,6 +54,7 @@ stretch-guard/
 │   │   └── usePoseDetection.js # Webview pose detection (MediaPipe WASM)
 │   ├── views/
 │   │   ├── Settings.vue        # Timer config & status (main window)
+│   │   ├── Onboarding.vue      # First-run care-focus question
 │   │   ├── BreakWindow.vue     # Break lifecycle (fullscreen break window)
 │   │   ├── BreakOverlay.vue    # Full-screen break prompt + camera preview
 │   │   └── EyeBreakWindow.vue  # Ambient 20-20-20 card (eye window)
@@ -89,6 +90,8 @@ All settings are adjustable from the UI and persist across restarts. The app sta
 | Camera detection | on/off | off |
 | Care focus | movement / eyes / both | movement |
 | Eye break interval | 20–60 min | 20 min |
+| 20-20-20 card | on/off | on |
+| Soft chime | on/off | off |
 
 ## Care Focus
 
@@ -100,7 +103,9 @@ Choose what a break is for:
 
 The choice persists across restarts and drives the prompt shown in the full-screen break. The camera remains optional and independent — the eye prompts never require it.
 
-When the focus includes eyes, Stretch Guard also shows a quiet 20-second card every 20–60 minutes (the 20-20-20 rule). The card appears in the top-right, never locks input, never uses the camera, and dismisses itself. **later** defers the next one by a full interval, and the preview button in Settings shows what it looks like. A stretch break counts as an eye break; if one is due within two minutes, the ambient card is skipped rather than stacked.
+On first launch, Stretch Guard opens once and asks what you want to protect. Existing installs skip the question and keep their current settings.
+
+When the focus includes eyes, Stretch Guard also shows a quiet 20-second card every 20–60 minutes (the 20-20-20 rule). The card can be turned off independently if you want eye-focused big breaks without the frequent cue. It appears in the top-right, never locks input, never uses the camera, and dismisses itself. **later** defers the next one by a full interval; an optional soft chime is off by default. The preview button in Settings shows what it looks like. A stretch break counts as an eye break; if one is due within two minutes, the ambient card is skipped rather than stacked.
 
 ## Meeting Detection
 
